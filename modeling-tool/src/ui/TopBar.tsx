@@ -33,7 +33,7 @@ export function TopBar() {
       {hasModel && <h1 className="sr-only">MorphSmith: {title}</h1>}
       <Menu.Root>
         <Menu.Trigger asChild>
-          <button className="projmenu" type="button" data-testid="project-menu"><span className="mark" aria-hidden="true" />Projekt<Icon name="chev" size={12} className="rot90" /></button>
+          <button className="projmenu" type="button" data-testid="project-menu"><img className="mark" src="/favicon-64.png" alt="" width={18} height={18} />Projekt<Icon name="chev" size={12} className="rot90" /></button>
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Content className="menu" align="start" sideOffset={4}>

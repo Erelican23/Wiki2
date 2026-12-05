@@ -37,7 +37,7 @@ if (!app.requestSingleInstanceLock()) {
       backgroundColor: '#eceef0',
       autoHideMenuBar: true,
       show: false,
-      icon: join(app.getAppPath(), 'build', 'icon.png'),
+      icon: join(app.getAppPath(), 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, 'preload.cjs') },
     });
     win.removeMenu();
