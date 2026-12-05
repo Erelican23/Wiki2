@@ -48,7 +48,7 @@ function run(args: string[], stdin: string, timeout = TIMEOUT): Promise<{ code: 
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (isWin && code !== 0 && /is not recognized|nicht als interner/i.test(stderr)) reject(new CliError(`Claude-Code-CLI "${CLI}" wurde nicht gefunden.`, 'missing'));
+      if (isWin && code !== 0 && /is not recognized|nicht als interner|Pfad nicht finden|cannot find the path|Datei nicht finden|cannot find the file/i.test(stderr)) reject(new CliError(`Claude-Code-CLI "${CLI}" wurde nicht gefunden.`, 'missing'));
       else resolve({ code, stdout, stderr });
     });
     child.stdin.on('error', () => {});

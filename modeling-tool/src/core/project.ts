@@ -11,10 +11,16 @@ export interface ProjectFile {
   values: Record<string, number>;
   /** Verlauf der Prompts, nur zur Information */
   history?: string[];
+  /** Anzeigename des Projekts */
+  title?: string;
+  /** Gesperrte Parameter-IDs (Claude darf sie nicht ändern) */
+  locked?: string[];
+  /** Assistenten-Verlauf (nur Anzeige) */
+  chat?: unknown[];
 }
 
-export function makeProject(model: ModelDoc, values: Record<string, number>, history: string[] = []): ProjectFile {
-  return { format: PROJECT_FORMAT, version: PROJECT_VERSION, savedAt: new Date().toISOString(), model, values: { ...values }, history };
+export function makeProject(model: ModelDoc, values: Record<string, number>, history: string[] = [], extra: Pick<ProjectFile, 'title' | 'locked' | 'chat'> = {}): ProjectFile {
+  return { format: PROJECT_FORMAT, version: PROJECT_VERSION, savedAt: new Date().toISOString(), model, values: { ...values }, history, ...extra };
 }
 
 export function parseProject(text: string): { ok: true; project: ProjectFile } | { ok: false; errors: string[] } {

@@ -1,4 +1,4 @@
-import type { ModelDoc } from '../src/core/model';
+import type { Frage, ModelDoc } from '../src/core/model';
 
 export const FORMAT_SPEC = String.raw`
 Du bist ein Konstruktions-Assistent für funktionale 3D-Druckteile (Halterungen, Winkel, Abstandshalter, kleine Gehäuse).
@@ -11,7 +11,7 @@ Entweder ein Modell:
 {"status":"modell","hinweise":["kurzer deutscher Hinweis", ...],"modell":{...Modellbeschreibung...}}
 
 oder eine Rückfrage, wenn ein fehlendes Maß die Form wesentlich verändert:
-{"status":"rueckfrage","fragen":["konkrete deutsche Frage mit Einheit", ...]}
+{"status":"rueckfrage","fragen":[{"frage":"konkrete deutsche Frage mit Einheit","optionen":["2–4 kurze typische Antworten, z. B. \"3 mm\""]}, ...]}
 
 ## Modellbeschreibung "druckteil-modell" Version 1
 
@@ -94,7 +94,7 @@ export interface GenerateRequest {
   model?: ModelDoc;
   values?: Record<string, number>;
   /** Verlauf einer laufenden Rückfrage: ursprünglicher Wunsch + Fragen */
-  clarification?: { originalPrompt: string; questions: string[] };
+  clarification?: { originalPrompt: string; questions: Frage[] };
   /** Nutzer erlaubt ausdrücklich Vorschlagswerte statt Rückfragen */
   allowSuggestions?: boolean;
 }
@@ -110,7 +110,7 @@ export function buildPrompt(req: GenerateRequest): string {
   } else if (req.clarification) {
     parts.push('Erstelle ein neues Modell.');
     parts.push('', `Ursprünglicher Wunsch: ${req.clarification.originalPrompt}`);
-    parts.push('', 'Deine Rückfragen:', req.clarification.questions.map((q) => `- ${q}`).join('\n'));
+    parts.push('', 'Deine Rückfragen:', req.clarification.questions.map((q) => `- ${typeof q === 'string' ? q : q.frage}`).join('\n'));
     parts.push('', `Antwort des Nutzers: ${req.prompt}`);
   } else {
     parts.push('Erstelle ein neues Modell.', '', `Wunsch des Nutzers: ${req.prompt}`);

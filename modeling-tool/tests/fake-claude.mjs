@@ -29,7 +29,7 @@ process.stdin.on('end', () => {
     }
   }
   else if (/Abstandshalter/i.test(task)) resp = fx('abstandshalter');
-  else if (/Geh[äa]use/i.test(task) && !/Vorschlag|Antwort des Nutzers/i.test(task)) resp = { status: 'rueckfrage', fragen: ['Welche Innenmaße (Länge × Breite × Höhe in mm) soll das Gehäuse haben?'] };
+  else if (/Geh[äa]use/i.test(task) && !/Vorschlag|Antwort des Nutzers/i.test(task)) resp = { status: 'rueckfrage', fragen: [{ frage: 'Welche Innenmaße (Länge × Breite × Höhe in mm) soll das Gehäuse haben?', optionen: ['60 × 40 × 20 mm', '80 × 50 × 25 mm'] }] };
   else resp = fx('u-halter');
   const text = /FENCE/.test(task) ? 'Hier ist das Modell:\n```json\n' + JSON.stringify(resp) + '\n```' : JSON.stringify(resp);
   setTimeout(() => {

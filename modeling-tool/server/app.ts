@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { CliError, cliVersion, currentCli, cliLoggedIn } from './claude';
 import { desktopAppCli, detectCli } from './cli-detect';
 import { generate } from './generate';
-import { loadSettings, saveSettings } from './settings';
+import { loadSettings, saveSettings, readAutosave, writeAutosave } from './settings';
 import { validateModelDoc } from '../src/core/model';
 import type { GenerateRequest } from './prompt';
 
@@ -24,8 +24,12 @@ export function createApp(distDir?: string) {
     res.json({ settings: loadSettings(), detected: detectCli(null), desktopApp: desktopAppCli() });
   });
   app.put('/api/settings', (req, res) => {
-    res.json({ settings: saveSettings(req.body ?? {}) });
+    res.json({ settings: saveSettings({ ...loadSettings(), ...(req.body ?? {}) }) });
   });
+
+  // Automatisches Speichern des aktuellen Projekts (wird beim nächsten Start wiederhergestellt)
+  app.get('/api/autosave', (_req, res) => { const a = readAutosave(); a ? res.type('json').send(a) : res.status(204).end(); });
+  app.put('/api/autosave', express.text({ type: '*/*', limit: '10mb' }), (req, res) => { writeAutosave(String(req.body ?? '')); res.status(204).end(); });
 
   let busy = false;
   app.post('/api/generate', async (req, res) => {

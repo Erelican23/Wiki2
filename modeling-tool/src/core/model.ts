@@ -61,7 +61,12 @@ export interface ModelDoc {
 /** Antwort der Claude-Code-CLI an das Backend. */
 export type GenerationResponse =
   | { status: 'modell'; modell: ModelDoc; hinweise?: string[] }
-  | { status: 'rueckfrage'; fragen: string[]; hinweise?: string[] };
+  | { status: 'rueckfrage'; fragen: Frage[]; hinweise?: string[] };
+
+/** Rückfrage: Text oder Text mit Antwortvorschlägen zum Anklicken. */
+export type Frage = string | { frage: string; optionen?: string[] };
+export const frageText = (f: Frage) => (typeof f === 'string' ? f : f.frage);
+export const frageOptionen = (f: Frage) => (typeof f === 'string' ? [] : f.optionen ?? []);
 
 export const MAX_NODES = 400;
 export const MAX_DEPTH = 24;
@@ -224,8 +229,10 @@ export function defaultValues(doc: ModelDoc): Record<string, number> {
 export function validateResponse(r: unknown): { ok: true; value: GenerationResponse } | { ok: false; errors: string[] } {
   if (!isObj(r)) return { ok: false, errors: ['Antwort ist kein JSON-Objekt'] };
   if (r.status === 'rueckfrage') {
-    if (!Array.isArray(r.fragen) || r.fragen.length === 0 || !r.fragen.every((f) => typeof f === 'string' && f.trim()))
-      return { ok: false, errors: ['rueckfrage: fragen muss eine nicht leere Liste von Texten sein'] };
+    const okFrage = (f: unknown) => (typeof f === 'string' && f.trim()) ||
+      (isObj(f) && typeof f.frage === 'string' && f.frage.trim() && (f.optionen === undefined || (Array.isArray(f.optionen) && f.optionen.every((o) => typeof o === 'string'))));
+    if (!Array.isArray(r.fragen) || r.fragen.length === 0 || !r.fragen.every(okFrage))
+      return { ok: false, errors: ['rueckfrage: fragen muss eine nicht leere Liste von Texten oder {frage, optionen} sein'] };
     return { ok: true, value: r as GenerationResponse };
   }
   if (r.status === 'modell') {

@@ -37,13 +37,14 @@ describe('Backend mit Test-Double der CLI', () => {
   it('CLI-Pfad aus den Einstellungen hat Vorrang und lässt sich wieder leeren', async () => {
     const put = (b: unknown) => fetch(`http://127.0.0.1:${PORT}/api/settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((x) => x.json());
     await put({ cliPath: '/gibt/es/nicht/claude' });
-    const s = await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json());
-    expect(s.source).toBe('einstellung');
-    expect(s.version).toBeNull();
-    const g = await post({ prompt: 'Abstandshalter' });
-    expect(g.status).toBe(503);
-    expect(g.data.error).toMatch(/nicht gefunden/);
-    await put({ cliPath: '' });
+    try {
+      const s = await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json());
+      expect(s.source).toBe('einstellung');
+      expect(s.version).toBeNull();
+      const g = await post({ prompt: 'Abstandshalter' });
+      expect(g.status).toBe(503);
+      expect(g.data.error).toMatch(/nicht gefunden/);
+    } finally { await put({ cliPath: '' }); }
     expect((await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json())).source).toBe('umgebung');
   });
 
@@ -76,6 +77,7 @@ describe('Backend mit Test-Double der CLI', () => {
   it('Rückfrage und Antwort darauf', async () => {
     const q = await post({ prompt: 'Ein kleines Gehäuse für eine Platine' });
     expect(q.data.response.status).toBe('rueckfrage');
+    expect(q.data.response.fragen[0].optionen).toContain('60 × 40 × 20 mm');
     const a = await post({ prompt: '60 × 40 × 20 mm', clarification: { originalPrompt: 'Ein kleines Gehäuse für eine Platine', questions: q.data.response.fragen } });
     expect(a.data.response.status).toBe('modell');
     expect(calls().at(-1)!.prompt).toMatch(/Antwort des Nutzers: 60 × 40 × 20 mm/);

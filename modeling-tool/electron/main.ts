@@ -9,6 +9,7 @@ import { join } from 'node:path';
 process.env.DRUCKTEIL_SETTINGS ??= join(app.getPath('userData'), 'settings.json');
 
 import { startServer } from '../server/app';
+import { registerIpc } from './ipc';
 
 let win: BrowserWindow | null = null;
 
@@ -19,6 +20,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     let port: number;
     try {
+      registerIpc();
       port = await startServer(0, join(app.getAppPath(), 'dist'));
     } catch (e) {
       dialog.showErrorBox('Druckteil-Konstrukteur', `Der lokale Dienst konnte nicht starten:\n${(e as Error).message}`);
@@ -32,7 +34,7 @@ if (!app.requestSingleInstanceLock()) {
       autoHideMenuBar: true,
       show: false,
       icon: join(app.getAppPath(), 'build', 'icon.png'),
-      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, 'preload.cjs') },
     });
     win.removeMenu();
     win.once('ready-to-show', () => win?.show());

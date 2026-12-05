@@ -19,7 +19,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, dev
 const consoleErrors = [];
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
 await page.goto('http://localhost:5173/');
-await page.waitForSelector('button.cli:has-text("Claude Code")');
+await page.getByTestId('cli-status').filter({ hasText: 'Claude Code' }).waitFor();
 
 const dims = async () => (await page.getByTestId('dims').innerText()).replace(/\s+/g, ' ');
 const derived = async (id) => (await page.locator(`[data-derived="${id}"] b`).innerText());
@@ -28,18 +28,20 @@ const cam = () => page.evaluate(() => { const v = window.__viewer; return [...v.
 
 // 1) U-Halter erzeugen
 await page.locator('textarea').fill(U_PROMPT);
-await page.getByRole('button', { name: 'Modell erstellen' }).click();
+await page.locator('button.send').click();
 await page.getByTestId('params').waitFor({ timeout: 300000 });
 await page.waitForTimeout(300);
 check('U-Halter sichtbar, Außenmaße 81 × 70 × 23 mm', (await dims()).includes('81 × 70 × 23 mm'), await dims());
 check('Lichte Weite 51 mm', (await derived('lichteWeite')) === '51 mm', await derived('lichteWeite'));
-check('Vorschlagswerte markiert', (await page.locator('.badge').count()) >= 3, `${await page.locator('.badge').count()} Vorschlagswerte`);
+check('Vorschlagswerte markiert', (await page.locator('button.badge').count()) >= 3, `${await page.locator('button.badge').count()} Vorschlagswerte`);
+await page.locator('.check.ok, .check.warn').first().waitFor();
+check('Druckbarkeits-Check', (await page.getByTestId('checks').innerText()).includes('zusammenhängender Körper'), (await page.getByTestId('checks').innerText()).replace(/\n/g, ' | '));
 await page.screenshot({ path: join(out, '01-u-halter.png') });
-await page.getByRole('button', { name: 'Draufsicht' }).click();
+await page.getByRole('button', { name: 'Oben' }).click();
 await page.screenshot({ path: join(out, '02-draufsicht.png') });
 
 // 2) Kamera nah an eine Bohrung, dann Spiel ändern: Kamera bleibt, kein CLI-Aufruf
-await page.getByRole('button', { name: 'Ansicht zurücksetzen' }).click();
+await page.getByRole('button', { name: 'Iso' }).click();
 await page.evaluate(() => { const v = window.__viewer; v.camera.position.set(48, -30, 25); v.controls.target.set(42, 0, 2); v.camera.zoom = 6; v.camera.updateProjectionMatrix(); v.controls.update(); v.render(); });
 const camBefore = await cam();
 const callsBefore = cliCalls();
@@ -48,10 +50,16 @@ await page.waitForTimeout(400);
 check('Spiel 0,8 → lichte Weite 51,6 mm', (await derived('lichteWeite')) === '51,6 mm', await derived('lichteWeite'));
 check('Außenmaße 81,6 × 70 × 23 mm (Wand 3 mm, Laschen mitgewandert)', (await dims()).includes('81,6 × 70 × 23 mm'), await dims());
 check('Wandstärke bleibt 3 mm', (await field('wandstaerke').inputValue()) === '3');
-check('Keine getrennten Teile (Laschen verbunden)', (await page.locator('.overlay-alert.warn').count()) === 0);
+await page.waitForTimeout(500);
+check('Keine getrennten Teile (Laschen verbunden)', (await page.getByTestId('checks').innerText()).includes('Ein zusammenhängender Körper'));
 check('Kein Claude-Aufruf bei Maßänderung', cliCalls() === callsBefore, `${callsBefore} → ${cliCalls()}`);
 check('Blickrichtung und Zoom bleiben erhalten', (await cam()) === camBefore);
 await page.screenshot({ path: join(out, '03-spiel-0-8-nahansicht.png') });
+await page.locator('.dimcard').click();
+await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
+check('Strg+Z nimmt Spiel-Änderung zurück', (await field('spiel').inputValue()) === '0,5', await field('spiel').inputValue());
+await page.keyboard.press('Control+y'); await page.waitForTimeout(300);
+check('Strg+Y stellt 0,8 wieder her', (await field('spiel').inputValue()) === '0,8');
 
 // 3) Ungültige Eingabe → letzter gültiger Stand bleibt, Grund wird angezeigt
 await field('lochDurchmesser').fill('15');
@@ -63,18 +71,18 @@ await page.screenshot({ path: join(out, '04-ungueltig.png') });
 await field('lochDurchmesser').fill('4');
 await page.waitForTimeout(400);
 check('Nach Korrektur wieder aktuell', (await page.getByTestId('stale').count()) === 0);
-await page.getByRole('button', { name: 'Ansicht zurücksetzen' }).click();
+await page.getByRole('button', { name: 'Iso' }).click();
 
 // 4) Folgeprompt Langlöcher
 await page.locator('textarea').fill('Ersetze die runden Bohrungen durch 8 mm lange Langlöcher parallel zu den langen Seiten');
-await page.getByRole('button', { name: 'Änderung anwenden' }).click();
+await page.locator('button.send').click();
 await page.locator('input[data-param="langlochLaenge"]').waitFor({ timeout: 300000 });
 await page.waitForTimeout(300);
 check('Langlochlänge als neuer Parameter (8 mm)', (await field('langlochLaenge').inputValue()) === '8');
 check('Spiel bleibt 0,8 mm', (await field('spiel').inputValue()) === '0,8');
 check('Lochbreite bleibt 4 mm', (await field('lochBreite').inputValue()) === '4');
-check('Änderungsliste angezeigt', (await page.getByTestId('changes').innerText().catch(() => '')).includes('Langloch'), (await page.getByTestId('changes').innerText().catch(() => '')).replace(/\n/g, ' | '));
-await page.getByRole('button', { name: 'Draufsicht' }).click();
+check('Änderungsliste mit Umbenennung', /Langlochbreite \(4 mm übernommen\)/.test(await page.getByTestId('changes').innerText().catch(() => '')), (await page.getByTestId('changes').innerText().catch(() => '')).replace(/\n/g, ' | '));
+await page.getByRole('button', { name: 'Oben' }).click();
 await page.screenshot({ path: join(out, '05-langloecher-draufsicht.png') });
 await field('langlochLaenge').fill('11,5');
 await page.waitForTimeout(400);
@@ -96,13 +104,20 @@ check('STL-Maße = angezeigte Außenmaße', stlSize.join() === '81.6,70,23', `${
 const paramsBefore = await page.locator('input[data-param]').evaluateAll((els) => els.map((e) => `${e.dataset.param}=${e.value}`).join(';'));
 const dimsBefore = await dims();
 const dl = page.waitForEvent('download');
-await page.getByRole('button', { name: 'Projekt speichern' }).click();
+await page.getByRole('button', { name: 'Speichern', exact: true }).click();
 const projPath = join(out, 'projekt.json');
 await (await dl).saveAs(projPath);
+await page.waitForTimeout(1200); // Autosave abwarten
 await page.reload();
-await page.waitForSelector('button.cli:has-text("Claude Code")');
+await page.getByTestId('cli-status').filter({ hasText: 'Claude Code' }).waitFor();
+await page.getByTestId('params').waitFor();
+await page.waitForTimeout(300);
+check('Autosave stellt Projekt nach Neustart wieder her', (await dims()) === dimsBefore, await dims());
+await page.getByRole('button', { name: 'Neu', exact: true }).click();
 const callsBeforeOpen = cliCalls();
-await page.getByTestId('open-file').setInputFiles(projPath);
+const fc = page.waitForEvent('filechooser');
+await page.getByRole('button', { name: 'Öffnen' }).click();
+await (await fc).setFiles(projPath);
 await page.getByTestId('params').waitFor();
 await page.waitForTimeout(300);
 const paramsAfter = await page.locator('input[data-param]').evaluateAll((els) => els.map((e) => `${e.dataset.param}=${e.value}`).join(';'));
@@ -112,9 +127,9 @@ check('Öffnen ohne Claude-Aufruf', cliCalls() === callsBeforeOpen);
 await page.screenshot({ path: join(out, '06-projekt-geoeffnet.png') });
 
 // 7) Zweites, anders aufgebautes Bauteil
-await page.getByLabel('Neues Modell').check();
+await page.getByRole('button', { name: 'Neues Bauteil' }).click();
 await page.locator('textarea').fill('Erstelle einen zylindrischen Abstandshalter, 10 mm hoch, Außendurchmesser 12 mm, mit einer Innenbohrung von 5,3 mm für M5. Höhe, Außendurchmesser und Innenbohrung sollen einstellbar sein.');
-await page.getByRole('button', { name: 'Modell erstellen' }).click();
+await page.locator('button.send').click();
 await page.locator('[data-derived="wand"]').first().waitFor({ timeout: 300000 }).catch(() => {});
 await page.waitForTimeout(300);
 const ids = await page.locator('input[data-param]').evaluateAll((els) => els.map((e) => e.dataset.param));
@@ -126,13 +141,17 @@ await page.screenshot({ path: join(out, '07-abstandshalter.png') });
 
 // 8) Rückfrage (nur mit Test-Double deterministisch)
 if (logDir) {
-  await page.getByLabel('Neues Modell').check();
+  await page.getByRole('button', { name: 'Neues Bauteil' }).click();
   await page.locator('textarea').fill('Ein kleines Gehäuse für eine Platine');
-  await page.getByRole('button', { name: 'Modell erstellen' }).click();
+  await page.locator('button.send').click();
   await page.getByTestId('questions').waitFor();
   check('Rückfrage wird angezeigt', (await page.getByTestId('questions').innerText()).includes('Innenmaße'));
   await page.screenshot({ path: join(out, '08-rueckfrage.png') });
-  await page.getByRole('button', { name: 'Verwerfen' }).click();
+  const before = cliCalls();
+  await page.getByRole('button', { name: '60 × 40 × 20 mm' }).click();
+  await page.getByTestId('progress').waitFor();
+  await page.getByTestId('progress').waitFor({ state: 'detached', timeout: 60000 });
+  check('Antwort per Schaltfläche gesendet', cliCalls() === before + 1 && /Antwort des Nutzers: 60 × 40 × 20 mm/.test(readFileSync(join(logDir, readdirSync(logDir).sort().at(-1)), 'utf8')));
 }
 
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));

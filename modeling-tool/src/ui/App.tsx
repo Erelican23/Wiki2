@@ -1,269 +1,393 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { runChecks, type PrintCheck } from '../core/checks';
+import { diffParams } from '../core/diff';
 import { formatGermanNumber } from '../core/expr';
 import { evaluateModel, triangulate, type EvalSuccess } from '../core/geometry';
-import { defaultValues, type ModelDoc, type Param } from '../core/model';
+import { defaultValues, type Frage, type ModelDoc } from '../core/model';
 import { makeProject, parseProject } from '../core/project';
 import { trianglesToStl } from '../core/stl';
-import { ApiError, backendStatus, generateModel } from './api';
-import { NumberField } from './NumberField';
-import { Viewer, type ViewerHandle } from './Viewer';
+import { ApiError, backendStatus, generateModel, getSettings, loadAutosave, putSettings, storeAutosave, type AppSettings } from './api';
+import { Assistant, type ChatEntry } from './Assistant';
+import { Icon } from './icons';
+import { Inspector } from './Inspector';
+import { baseName, desktop, fileName, isDesktop, openProjectDialog, saveAs, type RecentFile } from './platform';
 import { SettingsDialog, type CliStatus } from './Settings';
+import { Viewer, type ViewerHandle, type ViewName } from './Viewer';
 
 interface Shown { model: ModelDoc; values: Record<string, number>; result: EvalSuccess; triangles: Float32Array }
-interface Problem { title: string; details: string[] }
+interface Snap { model: ModelDoc; values: Record<string, number>; locked: string[] }
 
 const fmt = (n: number) => formatGermanNumber(n, 2);
-
-function download(name: string, data: BlobPart, type: string) {
-  const url = URL.createObjectURL(new Blob([data], { type }));
-  const a = document.createElement('a');
-  a.href = url; a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-const fileName = (s: string) => s.toLowerCase().replace(/[äöüß]/g, (c) => ({ ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' })[c]!).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'druckteil';
+let uid = 0;
+const nid = () => `${Date.now().toString(36)}-${uid++}`;
+const EXAMPLES_NEW = ['Zylindrischer Abstandshalter, 10 mm hoch, Ø 12 mm, Bohrung für M5', 'Winkel 40 × 40 mm, 20 mm breit, 3 mm stark, je zwei 4,5-mm-Bohrungen', 'Kabelhalter für 3 Kabel mit 6 mm Durchmesser zum Anschrauben'];
+const EXAMPLES_CHANGE = ['Wände 2 mm höher', 'Laschen 4 mm breiter', 'Bohrungen auf 5 mm vergrößern'];
 
 export function App() {
-  const [prompt, setPrompt] = useState('');
   const [model, setModel] = useState<ModelDoc | null>(null);
   const [values, setValues] = useState<Record<string, number>>({});
   const [unreadable, setUnreadable] = useState<Set<string>>(new Set());
   const [shown, setShown] = useState<Shown | null>(null);
   const [paramErrors, setParamErrors] = useState<string[]>([]);
   const [fitKey, setFitKey] = useState(0);
+  const [fieldKey, setFieldKey] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [genError, setGenError] = useState<Problem | null>(null);
-  const [questions, setQuestions] = useState<{ originalPrompt: string; questions: string[] } | null>(null);
-  const [hints, setHints] = useState<string[]>([]);
-  const [changes, setChanges] = useState<string[]>([]);
-  const [history, setHistory] = useState<string[]>([]);
+  const [busyStep, setBusyStep] = useState(0);
+  const [chat, setChat] = useState<ChatEntry[]>([]);
+  const [question, setQuestion] = useState<{ originalPrompt: string; questions: Frage[] } | null>(null);
   const [mode, setMode] = useState<'aendern' | 'neu'>('aendern');
   const [cli, setCli] = useState<CliStatus | null | undefined>(undefined);
   const [showSettings, setShowSettings] = useState(false);
-  const [generationCount, setGenerationCount] = useState(0);
+  const [settings, setSettings] = useState<AppSettings>({});
+  const [dark, setDark] = useState(false);
+  const [showDims, setShowDims] = useState(true);
+  const [showEdges, setShowEdges] = useState(true);
+  const [showGrid, setShowGrid] = useState(true);
+  const [view, setViewName] = useState<ViewName>('iso');
+  const [checks, setChecks] = useState<PrintCheck[] | null>(null);
+  const [locked, setLocked] = useState<Set<string>>(new Set());
+  const [highlight, setHighlight] = useState<Set<string>>(new Set());
+  const [title, setTitle] = useState('Neues Projekt');
+  const [projectPath, setProjectPath] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<'leer' | 'gesichert' | 'ungesichert'>('leer');
+  const [recent, setRecent] = useState<RecentFile[]>([]);
+  const [showRecent, setShowRecent] = useState(false);
+  const [image, setImage] = useState<{ name: string; dataUrl: string } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [computeMs, setComputeMs] = useState<number | null>(null);
+  const undoStack = useRef<Snap[]>([]);
+  const redoStack = useRef<Snap[]>([]);
+  const [, forceHist] = useState(0);
+  const snapshots = useRef(new Map<number, Snap>());
+  const lastEdit = useRef<{ id: string; t: number } | null>(null);
   const viewer = useRef<ViewerHandle>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const restoredRef = useRef(false);
 
-  const refreshCli = () => backendStatus().then((s) => setCli(s));
-  useEffect(() => { refreshCli(); }, []);
+  const notify = (t: string) => { setToast(t); window.setTimeout(() => setToast((x) => (x === t ? null : x)), 3500); };
+  const refreshCli = useCallback(() => backendStatus().then(setCli), []);
+  const cliOk = !!cli?.version && cli.loggedIn !== false;
 
-  /** Neues Modell übernehmen (aus Generierung oder Datei). Gibt false zurück, wenn es nicht berechenbar ist. */
-  const adopt = (m: ModelDoc, v: Record<string, number>, fit: boolean): string[] | null => {
+  useEffect(() => {
+    refreshCli();
+    getSettings().then((s) => { setSettings(s.settings); setDark(s.settings.theme === 'dunkel'); }).catch(() => {});
+    desktop?.recent().then(setRecent);
+  }, [refreshCli]);
+  useEffect(() => { document.body.classList.toggle('dark', dark); }, [dark]);
+
+  // ---------- Geometrie ----------
+  const compute = (m: ModelDoc, v: Record<string, number>) => {
+    const t0 = performance.now();
     const r = evaluateModel(m, v);
+    if (!r.ok) return r;
+    const triangles = triangulate(r.geom);
+    setComputeMs(Math.round(performance.now() - t0));
+    return { ...r, triangles };
+  };
+
+  /** Modell + Werte übernehmen. Gibt Fehlerliste zurück, wenn nicht berechenbar. */
+  const adopt = (m: ModelDoc, v: Record<string, number>, opts: { fit?: boolean; lockedIds?: string[] } = {}): string[] | null => {
+    const r = compute(m, v);
     if (!r.ok) return r.errors;
     setModel(m); setValues(v); setUnreadable(new Set()); setParamErrors([]);
-    setShown({ model: m, values: v, result: r, triangles: triangulate(r.geom) });
-    if (fit) setFitKey((k) => k + 1);
+    setShown({ model: m, values: v, result: r, triangles: r.triangles });
+    setFieldKey((k) => k + 1);
+    if (opts.lockedIds) setLocked(new Set(opts.lockedIds.filter((id) => m.parameters.some((p) => p.id === id))));
+    if (opts.fit) setFitKey((k) => k + 1);
     return null;
   };
 
-  // Parameteränderung: nur lokal neu berechnen, kein Claude-Aufruf
+  const snap = (): Snap | null => (shown ? { model: shown.model, values: shown.values, locked: [...locked] } : null);
+  const pushUndo = (s: Snap | null = snap()) => { if (!s) return; undoStack.current.push(s); if (undoStack.current.length > 100) undoStack.current.shift(); redoStack.current = []; forceHist((x) => x + 1); };
+  const restore = (s: Snap) => { adopt(s.model, s.values, { lockedIds: s.locked }); setSaveState('ungesichert'); };
+  const undo = () => { const s = undoStack.current.pop(); const cur = snap(); if (!s || !cur) return; redoStack.current.push(cur); restore(s); forceHist((x) => x + 1); };
+  const redo = () => { const s = redoStack.current.pop(); const cur = snap(); if (!s || !cur) return; undoStack.current.push(cur); restore(s); forceHist((x) => x + 1); };
+
+  // Maßänderung: nur lokal neu berechnen
   const recomputeTimer = useRef<number | undefined>(undefined);
   const onParam = (id: string, v: number | null) => {
     if (!model) return;
-    const nextUnreadable = new Set(unreadable);
-    if (v === null) nextUnreadable.add(id); else nextUnreadable.delete(id);
-    setUnreadable(nextUnreadable);
+    const nu = new Set(unreadable);
+    if (v === null) nu.add(id); else nu.delete(id);
+    setUnreadable(nu);
     if (v === null) return;
+    const now = Date.now();
+    if (!lastEdit.current || lastEdit.current.id !== id || now - lastEdit.current.t > 1000) pushUndo();
+    lastEdit.current = { id, t: now };
     const next = { ...values, [id]: v };
     setValues(next);
     window.clearTimeout(recomputeTimer.current);
     recomputeTimer.current = window.setTimeout(() => {
-      const r = evaluateModel(model, next);
-      if (r.ok) { setShown({ model, values: next, result: r, triangles: triangulate(r.geom) }); setParamErrors([]); }
-      else setParamErrors(r.errors);
-    }, 60);
+      const r = compute(model, next);
+      if (r.ok) {
+        setShown({ model, values: next, result: r, triangles: r.triangles }); setParamErrors([]); setSaveState('ungesichert');
+        const changedDerived = new Set(r.derived.filter((d) => shown && Math.abs((shown.result.scope[d.id] ?? NaN) - d.value) > 1e-9).map((d) => d.id));
+        if (changedDerived.size) { setHighlight(changedDerived); window.setTimeout(() => setHighlight(new Set()), 1200); }
+      } else setParamErrors(r.errors);
+    }, 50);
   };
+  const resetParam = (id: string) => { const p = model?.parameters.find((x) => x.id === id); if (p) { onParam(id, p.value); setFieldKey((k) => k + 1); } };
+  const acceptSuggestion = (id: string) => {
+    if (!shown) return;
+    pushUndo();
+    const m = { ...shown.model, parameters: shown.model.parameters.map((p) => (p.id === id ? { ...p, source: 'angegeben' as const, value: values[id] ?? p.value } : p)) };
+    adopt(m, values);
+    setSaveState('ungesichert');
+  };
+  const toggleLock = (id: string) => { setLocked((l) => { const n = new Set(l); if (n.has(id)) n.delete(id); else n.add(id); return n; }); setSaveState('ungesichert'); };
 
   const stale = !!model && !!shown && (paramErrors.length > 0 || unreadable.size > 0);
-  const errorFor = (p: Param) => paramErrors.find((e) => e.startsWith(`${p.label}:`))?.slice(p.label.length + 1).trim();
 
-  const submit = async (opts: { allowSuggestions?: boolean } = {}) => {
-    const text = prompt.trim();
-    if (!text && !opts.allowSuggestions) return;
-    const isChange = !!shown && mode === 'aendern' && !questions;
+  // Druckbarkeit verzögert prüfen (Wandstärke kostet etwas Rechenzeit)
+  useEffect(() => {
+    if (!shown) { setChecks(null); return; }
+    setChecks(null);
+    const t = window.setTimeout(() => setChecks(runChecks(shown.triangles, shown.result.bodies, shown.result.bbox.min[2], { minWall: Math.max(0.4, (settings.tolerances?.nozzle ?? 0.4) * 2), overhangAngle: 45 })), 250);
+    return () => window.clearTimeout(t);
+  }, [shown, settings.tolerances?.nozzle]);
+
+  // ---------- Generierung ----------
+  const send = async (text: string, opts: { allowSuggestions?: boolean } = {}) => {
+    const isChange = !!shown && mode === 'aendern' && !question;
+    const before = snap();
     const body = isChange
-      ? { prompt: text, model: shown!.model, values: shown!.values }
-      : questions
-        ? { prompt: text || 'Bitte fehlende Maße als Vorschlagswerte ergänzen.', clarification: questions, allowSuggestions: opts.allowSuggestions }
-        : { prompt: text, allowSuggestions: opts.allowSuggestions };
-    setBusy(true); setGenError(null);
+      ? { prompt: text, model: shown!.model, values: shown!.values, locked: [...locked], image: image?.dataUrl }
+      : question
+        ? { prompt: text || 'Bitte fehlende Maße als Vorschlagswerte ergänzen.', clarification: question, allowSuggestions: opts.allowSuggestions, image: image?.dataUrl }
+        : { prompt: text, allowSuggestions: opts.allowSuggestions, image: image?.dataUrl };
+    setChat((c) => [...c.map((e) => (e.role === 'assistant' && e.kind === 'question' ? { ...e, answered: true } : e)), { id: nid(), role: 'user', text: text || 'Vorschlagswerte verwenden', image: image?.dataUrl }]);
+    setImage(null);
+    setBusy(true); setBusyStep(0);
+    const t1 = window.setTimeout(() => setBusyStep(1), 600);
     const ac = new AbortController(); abortRef.current = ac;
+    const t0 = Date.now();
     try {
       const { response } = await generateModel(body, ac.signal);
-      setGenerationCount((c) => c + 1);
+      setBusyStep(2);
       if (response.status === 'rueckfrage') {
-        setQuestions({ originalPrompt: questions?.originalPrompt ?? text, questions: response.fragen });
-        setHints(response.hinweise ?? []);
-        setPrompt('');
+        setQuestion({ originalPrompt: question?.originalPrompt ?? text, questions: response.fragen });
+        setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'question', questions: response.fragen, hints: response.hinweise ?? [] }]);
         return;
       }
-      const m = response.modell;
-      const v = defaultValues(m);
-      const errs = adopt(m, v, !isChange);
-      if (errs) { setGenError({ title: 'Das neue Modell lässt sich nicht berechnen. Die Vorschau zeigt weiter den letzten gültigen Stand.', details: errs }); return; }
-      if (isChange) setChanges(diffParams(shown!.model, shown!.values, m)); else setChanges([]);
-      setHints(response.hinweise ?? []);
-      setHistory((h) => [...(isChange ? h : []), questions ? `${questions.originalPrompt} / ${text}` : text]);
-      setQuestions(null); setPrompt(''); setMode('aendern');
+      let m = response.modell;
+      let v = defaultValues(m);
+      // Gesperrte Parameter behalten ihren Wert, auch wenn Claude ihn ändern wollte
+      const keptLocked: string[] = [];
+      if (isChange) for (const id of locked) if (id in v && Math.abs(v[id] - shown!.values[id]) > 1e-9) { v = { ...v, [id]: shown!.values[id] }; keptLocked.push(id); }
+      if (keptLocked.length) m = { ...m, parameters: m.parameters.map((p) => (keptLocked.includes(p.id) ? { ...p, value: shown!.values[p.id] } : p)) };
+      const errs = adopt(m, v, { fit: !isChange, lockedIds: isChange ? [...locked] : [] });
+      if (errs) {
+        setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: 'Das neue Modell lässt sich nicht berechnen. Die Vorschau zeigt weiter den letzten gültigen Stand.', details: errs }]);
+        return;
+      }
+      const sid = Date.now();
+      if (before) snapshots.current.set(sid, before);
+      if (before) pushUndo(before);
+      const d = isChange ? diffParams(before!.model, before!.values, m) : null;
+      const r = evaluateModel(m, v);
+      const hints = [...(response.hinweise ?? []), ...(keptLocked.length ? [`Gesperrt und beibehalten: ${keptLocked.map((id) => m.parameters.find((p) => p.id === id)?.label).join(', ')}`] : [])];
+      setChat((c) => [...c, {
+        id: nid(), role: 'assistant', kind: 'model', title: m.name, durationMs: Date.now() - t0, isNew: !isChange,
+        params: m.parameters.length, suggestions: m.parameters.filter((p) => p.source === 'vorschlag').length, bodies: r.ok ? r.bodies : 0,
+        hints, diff: d?.entries, unchanged: d?.unchanged, snapshot: before ? sid : undefined,
+      }]);
+      if (!isChange) { setTitle(m.name); setProjectPath(null); }
+      setQuestion(null); setMode('aendern'); setSaveState('ungesichert');
     } catch (e) {
       const err = e as ApiError;
-      setGenError({ title: `${err.message}${shown ? ' Die Vorschau zeigt weiter den letzten gültigen Stand.' : ''}`, details: err.details ?? [] });
-    } finally { setBusy(false); abortRef.current = null; }
+      setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `${err.message}${shown ? ' Die Vorschau zeigt weiter den letzten gültigen Stand.' : ''}`, details: err.details ?? [] }]);
+      if (/angemeldet|nicht gefunden/.test(err.message)) refreshCli();
+    } finally { window.clearTimeout(t1); setBusy(false); abortRef.current = null; }
   };
 
-  const saveProject = () => {
+  // ---------- Dateien ----------
+  const project = () => shown && makeProject(shown.model, shown.values, [], { title, locked: [...locked], chat: chat.map((c) => ('snapshot' in c ? { ...c, snapshot: undefined } : c)) });
+  const save = async (as = false) => {
+    const p = project(); if (!p) return;
+    const target = await saveAs(`${fileName(title)}.json`, JSON.stringify(p, null, 2), 'json', as ? undefined : projectPath ?? undefined);
+    if (target) { if (isDesktop) setProjectPath(target); setSaveState('gesichert'); notify(`Gespeichert: ${baseName(target)}`); desktop?.recent().then(setRecent); }
+  };
+  const loadProjectText = (path: string, text: string, quiet = false) => {
+    const p = parseProject(text);
+    if (!p.ok) { setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `„${baseName(path)}“ konnte nicht geöffnet werden.`, details: p.errors }]); return false; }
+    const before = snap();
+    const errs = adopt(p.project.model, p.project.values, { fit: true, lockedIds: p.project.locked ?? [] });
+    if (errs) { setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `„${baseName(path)}“ enthält eine nicht berechenbare Geometrie.`, details: errs }]); return false; }
+    if (before) pushUndo(before);
+    setTitle(p.project.title || p.project.model.name);
+    setChat(Array.isArray(p.project.chat) ? (p.project.chat as ChatEntry[]) : []);
+    setQuestion(null); setMode('aendern');
+    setProjectPath(isDesktop && !quiet ? path : null);
+    setSaveState(quiet ? 'ungesichert' : 'gesichert');
+    return true;
+  };
+  const open = async () => { const f = await openProjectDialog(); if (f) loadProjectText(f.path, f.text); desktop?.recent().then(setRecent); };
+  const openRecent = async (path: string) => {
+    setShowRecent(false);
+    const r = await desktop!.readFile(path);
+    if ('error' in r) notify(r.error); else loadProjectText(r.path, r.text);
+  };
+  const exportStl = async () => {
     if (!shown) return;
-    download(`${fileName(shown.model.name)}.json`, JSON.stringify(makeProject(shown.model, shown.values, history), null, 2), 'application/json');
+    const target = await saveAs(`${fileName(title)}.stl`, trianglesToStl(shown.triangles, shown.model.name), 'stl');
+    if (target) notify(`STL exportiert: ${baseName(target)}`);
   };
-  const openProject = async (f: File) => {
-    const p = parseProject(await f.text());
-    if (!p.ok) { setGenError({ title: `„${f.name}“ konnte nicht geöffnet werden.`, details: p.errors }); return; }
-    const errs = adopt(p.project.model, p.project.values, true);
-    if (errs) { setGenError({ title: `„${f.name}“ enthält eine nicht berechenbare Geometrie.`, details: errs }); return; }
-    setGenError(null); setQuestions(null); setHints([]); setChanges([]); setHistory(p.project.history ?? []); setMode('aendern');
+  const newProject = () => {
+    if (shown) pushUndo();
+    setModel(null); setShown(null); setValues({}); setChat([]); setQuestion(null); setTitle('Neues Projekt'); setProjectPath(null); setLocked(new Set()); setSaveState('leer'); setMode('neu');
   };
-  const exportStl = () => {
+  const pickImage = async () => {
+    if (desktop) { const img = await desktop.readImage(); if (img) setImage(img); return; }
+    const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp';
+    input.onchange = () => { const f = input.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => setImage({ name: f.name, dataUrl: String(r.result) }); r.readAsDataURL(f); };
+    input.click();
+  };
+
+  // Automatisch speichern + beim Start wiederherstellen
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    loadAutosave().then((t) => {
+      if (!t) return;
+      try { const j = JSON.parse(t); if (loadProjectText('Automatische Sicherung', t, true)) { setProjectPath(j.path ?? null); setSaveState(j.saveState ?? 'ungesichert'); } } catch { /* ignorieren */ }
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
     if (!shown) return;
-    download(`${fileName(shown.model.name)}.stl`, trianglesToStl(shown.triangles, shown.model.name), 'model/stl');
-  };
+    const t = window.setTimeout(() => { const p = project(); if (p) storeAutosave(JSON.stringify({ ...p, path: projectPath, saveState })); }, 800);
+    return () => window.clearTimeout(t);
+  }, [shown, chat, title, locked, projectPath, saveState]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const groups = useMemo(() => {
-    const g = new Map<string, Param[]>();
-    model?.parameters.forEach((p) => { const k = p.group || 'Maße'; (g.get(k) ?? g.set(k, []).get(k)!).push(p); });
-    return [...g];
-  }, [model]);
+  // Tastenkürzel
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      const typing = tag === 'TEXTAREA' || (tag === 'INPUT' && (e.target as HTMLInputElement).type !== 'range');
+      const k = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (k === 'z' && !e.shiftKey && tag !== 'TEXTAREA') { e.preventDefault(); undo(); }
+        else if ((k === 'y' || (k === 'z' && e.shiftKey)) && tag !== 'TEXTAREA') { e.preventDefault(); redo(); }
+        else if (k === 's') { e.preventDefault(); save(e.shiftKey); }
+        else if (k === 'o') { e.preventDefault(); open(); }
+        else if (k === 'e') { e.preventDefault(); exportStl(); }
+        else if (k === 'n') { e.preventDefault(); newProject(); }
+        return;
+      }
+      if (typing) return;
+      if (k === 'f') setView('iso');
+      if (k === '1') setView('iso'); if (k === '2') setView('top'); if (k === '3') setView('front'); if (k === '4') setView('side');
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  });
 
-  const isChange = !!shown && mode === 'aendern' && !questions;
+  const setView = (v: ViewName) => { setViewName(v); viewer.current?.setView(v); };
+  const toggleTheme = () => { const d = !dark; setDark(d); putSettings({ ...settings, theme: d ? 'dunkel' : 'hell' }).then(setSettings); };
   const size = shown?.result.bbox.size;
+  const lichte = shown?.result.derived.find((d) => /licht/i.test(d.label));
+  const examples = useMemo(() => (shown && mode === 'aendern' ? EXAMPLES_CHANGE : chat.length ? [] : EXAMPLES_NEW), [shown, mode, chat.length]);
 
   return (
-    <div className="app">
-      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} onSaved={refreshCli} />}
-      <aside className="panel">
-        <header>
-          <h1>Druckteil-Konstrukteur</h1>
-          <button className={`cli ${!cli?.version || cli.loggedIn === false ? 'bad' : ''}`} onClick={() => setShowSettings(true)} title="Einstellungen">
-            {cli === undefined ? 'Prüfe …' : !cli ? 'Backend nicht erreichbar' : !cli.version ? 'Claude-CLI nicht gefunden ⚙' : cli.loggedIn === false ? `Claude Code ${cli.version.split(' ')[0]} · nicht angemeldet ⚙` : `Claude Code ${cli.version.split(' ')[0]} ⚙`}
-          </button>
-        </header>
-
-        <section className="prompt-box">
-          {shown && !questions && (
-            <div className="mode">
-              <label><input type="radio" checked={mode === 'aendern'} onChange={() => setMode('aendern')} /> Aktuelles Modell ändern</label>
-              <label><input type="radio" checked={mode === 'neu'} onChange={() => setMode('neu')} /> Neues Modell</label>
-            </div>
-          )}
-          {questions && (
-            <div className="questions" data-testid="questions">
-              <strong>Rückfrage von Claude</strong>
-              <ul>{questions.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
-              <small>Beantworte die Fragen im Textfeld oder lass Claude Vorschlagswerte verwenden.</small>
-            </div>
-          )}
-          <textarea
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit(); }}
-            placeholder={questions ? 'Antwort auf die Rückfrage …' : isChange ? 'Konstruktive Änderung beschreiben, z. B. „Ersetze die Bohrungen durch Langlöcher“ …' : 'Bauteil beschreiben, z. B. „Abstandshalter, 10 mm hoch, Außendurchmesser 12 mm, Bohrung für M5“ …'}
-            rows={6}
-            disabled={busy}
-          />
-          <div className="actions">
-            <button className="primary" onClick={() => submit()} disabled={busy || !prompt.trim()}>
-              {busy ? 'Claude arbeitet …' : questions ? 'Antwort senden' : isChange ? 'Änderung anwenden' : 'Modell erstellen'}
-            </button>
-            {questions && <button onClick={() => submit({ allowSuggestions: true })} disabled={busy}>Mit Vorschlagswerten fortfahren</button>}
-            {questions && <button onClick={() => setQuestions(null)} disabled={busy}>Verwerfen</button>}
-            {busy && <button onClick={() => abortRef.current?.abort()}>Abbrechen</button>}
-          </div>
-          {busy && <div className="busy-note">Die lokale Claude-Code-CLI erzeugt die Modellbeschreibung. Das dauert meist 20–90 Sekunden.</div>}
-          {genError && (
-            <div className="alert error" data-testid="gen-error">
-              <strong>{genError.title}</strong>
-              {genError.details.length > 0 && <ul>{genError.details.slice(0, 8).map((d, i) => <li key={i}>{d}</li>)}</ul>}
-            </div>
-          )}
-        </section>
-
-        {model && shown && (
-          <section className="params" data-testid="params">
-            <div className="model-title">
-              <h2>{model.name}</h2>
-              {model.description && <p>{model.description}</p>}
-            </div>
-            {hints.length > 0 && <div className="alert info">{hints.map((h, i) => <div key={i}>{h}</div>)}</div>}
-            {changes.length > 0 && <div className="alert info" data-testid="changes"><strong>Geändert:</strong><ul>{changes.map((c, i) => <li key={i}>{c}</li>)}</ul></div>}
-            {groups.map(([g, ps]) => (
-              <fieldset key={g}>
-                <legend>{g}</legend>
-                {ps.map((p) => <NumberField key={`${generationCount}-${p.id}`} param={p} value={values[p.id] ?? p.value} error={errorFor(p)} onChange={(v) => onParam(p.id, v)} />)}
-              </fieldset>
-            ))}
-            {shown.result.derived.length > 0 && (
-              <fieldset className="derived" data-testid="derived">
-                <legend>Abgeleitete Maße</legend>
-                {shown.result.derived.map((d) => (
-                  <div className="derived-row" key={d.id} data-derived={d.id}><span>{d.label}</span><b>{fmt(d.value)} {d.unit}</b></div>
-                ))}
-                {stale && <div className="field-hint">Werte des zuletzt gültigen Stands</div>}
-              </fieldset>
-            )}
-          </section>
-        )}
-
-        <footer>
-          <button onClick={saveProject} disabled={!shown}>Projekt speichern</button>
-          <button onClick={() => fileInput.current?.click()}>Projekt öffnen</button>
-          <button onClick={exportStl} disabled={!shown}>STL exportieren</button>
-          <input ref={fileInput} type="file" accept=".json,application/json" hidden data-testid="open-file"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) openProject(f); e.target.value = ''; }} />
-        </footer>
-      </aside>
-
-      <main className="viewer">
-        <Viewer ref={viewer} triangles={shown?.triangles ?? null} fitKey={fitKey} stale={stale} />
-        <div className="toolbar">
-          <button onClick={() => viewer.current?.setView('iso')}>Ansicht zurücksetzen</button>
-          <button onClick={() => viewer.current?.setView('top')}>Draufsicht</button>
-          <button onClick={() => viewer.current?.setView('front')}>Vorne</button>
-          <button onClick={() => viewer.current?.setView('side')}>Seite</button>
+    <div className="shell">
+      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} onSaved={() => { refreshCli(); getSettings().then((s) => setSettings(s.settings)); }} />}
+      <header className="top">
+        <div className="logo"><Icon name="cube" /></div>
+        <div className="title">
+          <input className="title-input" value={title} onChange={(e) => { setTitle(e.target.value); setSaveState('ungesichert'); }} aria-label="Projektname" spellCheck={false} />
+          <span>{projectPath ? baseName(projectPath) : 'Druckteil-Konstrukteur'}</span>
         </div>
-        {size && (
-          <div className="dims" data-testid="dims">
-            Außenmaße <b>{fmt(size[0])} × {fmt(size[1])} × {fmt(size[2])} mm</b>
-            <span>(X × Y × Z)</span>
+        <div className="grow" />
+        <span className="saved" data-testid="savestate">
+          {saveState !== 'leer' && <><span className={`dot ${saveState === 'gesichert' ? '' : 'amber'}`} />{saveState === 'gesichert' ? 'Gespeichert' : 'Automatisch gesichert'}</>}
+        </span>
+        <div className="sep" />
+        <button className="btn ghost icon" title="Rückgängig (Strg+Z)" onClick={undo} disabled={!undoStack.current.length}><Icon name="undo" /></button>
+        <button className="btn ghost icon" title="Wiederholen (Strg+Y)" onClick={redo} disabled={!redoStack.current.length}><Icon name="redo" /></button>
+        <div className="sep" />
+        <button className="btn ghost" title="Neues Projekt (Strg+N)" onClick={newProject}><Icon name="plus" />Neu</button>
+        <div className="dropdown">
+          <button className="btn ghost" title="Projekt öffnen (Strg+O)" onClick={open}><Icon name="folder" />Öffnen</button>
+          {isDesktop && recent.length > 0 && <button className="btn ghost icon caret" title="Zuletzt geöffnet" onClick={() => setShowRecent((s) => !s)}><Icon name="chev" size={12} /></button>}
+          {showRecent && (
+            <div className="menu" onMouseLeave={() => setShowRecent(false)}>
+              <div className="menu-h">Zuletzt geöffnet</div>
+              {recent.map((r) => <button key={r.path} onClick={() => openRecent(r.path)} title={r.path}><Icon name="file" />{r.name}<span>{new Date(r.time).toLocaleDateString('de-DE')}</span></button>)}
+            </div>
+          )}
+        </div>
+        <button className="btn ghost" title="Speichern (Strg+S), Speichern unter (Strg+Umschalt+S)" onClick={() => save()} disabled={!shown}><Icon name="save" />Speichern</button>
+        <button className="btn primary" title="STL exportieren (Strg+E)" onClick={exportStl} disabled={!shown}><Icon name="down" />STL exportieren</button>
+        <div className="sep" />
+        <button className="btn ghost icon" title={dark ? 'Helles Design' : 'Dunkles Design'} onClick={toggleTheme}><Icon name={dark ? 'sun' : 'moon'} /></button>
+        <button className="btn ghost icon" title="Einstellungen" onClick={() => setShowSettings(true)} data-testid="settings"><Icon name="gear" /></button>
+      </header>
+
+      <div className="work">
+        <Assistant chat={chat} busy={busy} busyStep={busyStep} hasModel={!!shown} mode={mode} pendingQuestion={!!question} cliOk={cli === undefined || cliOk}
+          image={image} examples={examples} onMode={setMode} onSend={send} onCancel={() => abortRef.current?.abort()}
+          onUndoTo={(id) => { const s = snapshots.current.get(id); if (s) { pushUndo(); restore(s); notify('Änderung zurückgenommen'); } }}
+          onCompare={() => notify('Vorher/Nachher folgt in Stufe 2')}
+          onPickImage={pickImage} onClearImage={() => setImage(null)} onDismissQuestion={() => { setQuestion(null); setChat((c) => c.map((e) => (e.role === 'assistant' && e.kind === 'question' ? { ...e, answered: true } : e))); }}
+          onOpenSettings={() => setShowSettings(true)} />
+
+        <main className="view">
+          <Viewer ref={viewer} triangles={shown?.triangles ?? null} bbox={shown?.result.bbox ?? null} fitKey={fitKey} stale={stale} dark={dark} showDims={showDims} showEdges={showEdges} showGrid={showGrid} />
+          <div className="float card views">
+            {([['iso', 'cube', 'Iso'], ['top', 'top', 'Oben'], ['front', 'front', 'Vorne'], ['side', 'side', 'Seite']] as const).map(([v, ic, l]) => (
+              <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)} title={`${l} (${['iso', 'top', 'front', 'side'].indexOf(v) + 1})`}><Icon name={ic} />{l}</button>
+            ))}
+            <button onClick={() => setView(view)} title="Einpassen / Ansicht zurücksetzen (F)" aria-label="Ansicht zurücksetzen"><Icon name="fit" /></button>
           </div>
+          {size && (
+            <div className="float card dimcard" data-testid="dims">
+              <span className="lbl">Außenmaße</span>
+              <span className="val">{fmt(size[0])} × {fmt(size[1])} × {fmt(size[2])} <small>mm</small></span>
+              {lichte && <span className="sub">{lichte.label} {fmt(lichte.value)} mm</span>}
+            </div>
+          )}
+          {shown && (
+            <div className="float card tools">
+              <button className={showDims ? 'on' : ''} onClick={() => setShowDims((s) => !s)}><Icon name="ruler" />Maße</button>
+              <button className={showEdges ? 'on' : ''} onClick={() => setShowEdges((s) => !s)}><Icon name="edges" />Kanten</button>
+              <button className={showGrid ? 'on' : ''} onClick={() => setShowGrid((s) => !s)}><Icon name="grid" />Druckplatte</button>
+            </div>
+          )}
+          {stale && (
+            <div className="float stale" data-testid="stale">
+              <Icon name="warn" />
+              <div><b>Vorschau zeigt den letzten gültigen Stand.</b>{unreadable.size > 0 && <div>Eine Eingabe ist keine gültige Zahl.</div>}{paramErrors.slice(0, 3).map((e, i) => <div key={i}>{e}</div>)}</div>
+              <button onClick={() => { if (shown) { setValues(shown.values); setUnreadable(new Set()); setParamErrors([]); setFieldKey((k) => k + 1); } }}>Letzten gültigen Stand</button>
+            </div>
+          )}
+          {!shown && !busy && (
+            <div className="empty">
+              <Icon name="cube" size={40} />
+              <p>Beschreibe links ein Bauteil – oder öffne ein gespeichertes Projekt.</p>
+              <p className="small">Linke Maustaste drehen · Rechte Maustaste verschieben · Mausrad zoomen</p>
+            </div>
+          )}
+          {toast && <div className="toast">{toast}</div>}
+        </main>
+
+        {model && shown ? (
+          <Inspector model={model} values={values} scope={shown.result.scope} derived={shown.result.derived} checks={checks} errors={paramErrors} stale={stale}
+            fieldKey={fieldKey} locked={locked} highlight={highlight} onChange={onParam} onReset={resetParam} onAccept={acceptSuggestion} onToggleLock={toggleLock} />
+        ) : (
+          <aside className="panel right"><div className="ph"><h2>Parameter</h2></div><div className="empty-small">Nach der Generierung erscheinen hier die Maße des Bauteils.</div></aside>
         )}
-        {shown && shown.result.warnings.length > 0 && !stale && <div className="overlay-alert warn">{shown.result.warnings.join(' ')}</div>}
-        {stale && (
-          <div className="overlay-alert stale" data-testid="stale">
-            <strong>Vorschau zeigt den letzten gültigen Stand.</strong>
-            {unreadable.size > 0 && <div>Eine Eingabe ist keine gültige Zahl.</div>}
-            {paramErrors.map((e, i) => <div key={i}>{e}</div>)}
-          </div>
-        )}
-        {!shown && (
-          <div className="empty">
-            <p>Beschreibe links ein Bauteil und klicke auf „Modell erstellen“ – oder öffne ein gespeichertes Projekt.</p>
-            <p className="small">Linke Maustaste: drehen · Rechte Maustaste: verschieben · Mausrad: zoomen</p>
-          </div>
-        )}
-      </main>
+      </div>
+
+      <footer className="status">
+        <button className={`cli ${cli === undefined ? '' : cliOk ? 'ok' : 'bad'}`} onClick={() => setShowSettings(true)} data-testid="cli-status">
+          <span className={`dot ${cliOk ? '' : cli === undefined ? 'grey' : 'red'}`} />
+          {cli === undefined ? 'Prüfe Claude-CLI …' : !cli ? 'Lokaler Dienst nicht erreichbar' : !cli.version ? 'Claude-CLI nicht gefunden' : cli.loggedIn === false ? `Claude Code ${cli.version.split(' ')[0]} · nicht angemeldet` : `Claude Code ${cli.version.split(' ')[0]}${cli.loggedIn ? ' · angemeldet' : ''}`}
+        </button>
+        {computeMs !== null && <span>Lokale Berechnung · {computeMs} ms</span>}
+        <div className="r">
+          {shown && <span>{(shown.triangles.length / 9).toLocaleString('de-DE')} Dreiecke</span>}
+          <span>Einheit: mm</span>
+        </div>
+      </footer>
     </div>
   );
-}
-
-function diffParams(oldM: ModelDoc, oldV: Record<string, number>, newM: ModelDoc): string[] {
-  const out: string[] = [];
-  const old = new Map(oldM.parameters.map((p) => [p.id, p]));
-  for (const p of newM.parameters) {
-    const o = old.get(p.id);
-    if (!o) out.push(`Neu: ${p.label} = ${fmt(p.value)} ${p.unit}`.trim());
-    else if (Math.abs((oldV[p.id] ?? o.value) - p.value) > 1e-9) out.push(`${p.label}: ${fmt(oldV[p.id] ?? o.value)} → ${fmt(p.value)} ${p.unit}`.trim());
-    old.delete(p.id);
-  }
-  for (const o of old.values()) out.push(`Entfernt: ${o.label}`);
-  return out;
 }
