@@ -172,15 +172,61 @@ export function importModel(m: ImportedMesh, ref = 'import1'): import('./model')
   return {
     format: 'druckteil-modell', version: 1,
     name: m.name,
-    description: `Importiert aus ${m.format.toUpperCase()} (${f(m.info.size[0])} × ${f(m.info.size[1])} × ${f(m.info.size[2])} mm, ${m.info.triangles} Dreiecke). Fester Grundkörper, nur skalierbar und drehbar.`,
+    description: `Importiert aus ${m.format.toUpperCase()} (${f(m.info.size[0])} × ${f(m.info.size[1])} × ${f(m.info.size[2])} mm, ${m.info.triangles} Dreiecke). Fester Grundkörper, auf Maße skalierbar und drehbar.`,
     parameters: [
-      { id: 'skalierung', label: 'Skalierung', unit: '%', value: 100, min: 1, max: 1000, step: 1, source: 'angegeben', group: g },
+      ...(['X', 'Y', 'Z'] as const).map((a, i) => ({
+        id: `groesse${a}`, label: ['Breite (X)', 'Tiefe (Y)', 'Höhe (Z)'][i], unit: 'mm', value: Math.round(m.info.size[i] * 100) / 100, min: 0.1, max: Math.max(2000, m.info.size[i] * 10), step: 1,
+        source: 'angegeben', group: g, hint: `Original ${f(m.info.size[i])} mm. Maß vor der Drehung.`,
+      })),
       { id: 'drehungX', label: 'Drehung um X', unit: '°', value: 0, min: -180, max: 180, step: 90, source: 'angegeben', group: g },
       { id: 'drehungY', label: 'Drehung um Y', unit: '°', value: 0, min: -180, max: 180, step: 90, source: 'angegeben', group: g },
       { id: 'drehungZ', label: 'Drehung um Z', unit: '°', value: 0, min: -180, max: 180, step: 90, source: 'angegeben', group: g },
     ],
-    derived: [],
+    derived: (['X', 'Y', 'Z'] as const).map((a, i) => ({ id: `massstab${a}`, label: `Maßstab ${a}`, unit: '%', expr: `groesse${a} / ${Math.round(m.info.size[i] * 100) / 100} * 100` })),
     constraints: [],
-    geometry: { type: 'mesh', ref, scale: 'skalierung / 100', rotate: ['drehungX', 'drehungY', 'drehungZ'], label: m.name },
+    geometry: { type: 'mesh', ref, size: ['groesseX', 'groesseY', 'groesseZ'], rotate: ['drehungX', 'drehungY', 'drehungZ'], label: m.name },
   } as import('./model').ModelDoc;
+}
+
+/** Parameter-Kennungen der Zielmaße eines importierten Netzes (für proportionales Skalieren), sonst null. */
+export function meshSizeParams(doc: import('./model').ModelDoc): string[] | null {
+  const find = (n: import('./model').GeoNode): string[] | null => {
+    if (n.type === 'mesh' && Array.isArray(n.size) && n.size.every((x) => typeof x === 'string' && doc.parameters.some((p) => p.id === x))) return n.size as string[];
+    if ('children' in n) for (const c of n.children) { const r = find(c); if (r) return r; }
+    return null;
+  };
+  return find(doc.geometry);
+}
+
+/**
+ * Ältere Importe (vor 0.6.1) skalierten mit einem Prozentwert „skalierung“. Wandelt sie in Zielmaße X/Y/Z in mm um,
+ * damit sich auch alte Projekte auf Maß bringen lassen. Liefert null, wenn nichts umzuwandeln ist.
+ */
+export function upgradeImportScale(doc: import('./model').ModelDoc, values: Record<string, number>, sizes: Record<string, [number, number, number]>):
+  { doc: import('./model').ModelDoc; values: Record<string, number> } | null {
+  type N = import('./model').GeoNode;
+  const sp = doc.parameters.find((p) => p.id === 'skalierung' && p.unit === '%');
+  if (!sp || doc.parameters.some((p) => p.id === 'groesseX')) return null;
+  let ref: string | null = null;
+  const conv = (n: N): N => {
+    if (n.type === 'mesh' && n.scale === 'skalierung / 100' && sizes[n.ref] && !ref) {
+      ref = n.ref;
+      const { scale: _s, ...rest } = n; void _s;
+      return { ...rest, size: ['groesseX', 'groesseY', 'groesseZ'] };
+    }
+    return 'children' in n ? ({ ...n, children: n.children.map(conv) } as N) : n;
+  };
+  const geometry = conv(doc.geometry);
+  if (!ref) return null;
+  const native = sizes[ref].map((x) => Math.round(x * 100) / 100);
+  const k = (values.skalierung ?? sp.value) / 100;
+  const sizeParams = (['X', 'Y', 'Z'] as const).map((a, i) => ({
+    id: `groesse${a}`, label: ['Breite (X)', 'Tiefe (Y)', 'Höhe (Z)'][i], unit: 'mm', value: native[i], min: 0.1, max: Math.max(2000, native[i] * 10), step: 1,
+    source: 'angegeben' as const, group: sp.group, hint: `Original ${native[i]} mm. Maß vor der Drehung.`,
+  }));
+  const i = doc.parameters.indexOf(sp);
+  const parameters = [...doc.parameters.slice(0, i), ...sizeParams, ...doc.parameters.slice(i + 1)];
+  const derived = [...(doc.derived ?? []), ...(['X', 'Y', 'Z'] as const).map((a, j) => ({ id: `massstab${a}`, label: `Maßstab ${a}`, unit: '%', expr: `groesse${a} / ${native[j]} * 100` }))];
+  const { skalierung: _k, ...rest } = values; void _k;
+  return { doc: { ...doc, parameters, derived, geometry }, values: { ...rest, groesseX: native[0] * k, groesseY: native[1] * k, groesseZ: native[2] * k } };
 }

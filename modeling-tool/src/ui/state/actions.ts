@@ -7,7 +7,7 @@ import { runChecks } from '../../core/checks';
 import { diffParams } from '../../core/diff';
 import { formatGermanNumber } from '../../core/expr';
 import * as H from '../../core/history';
-import { SLOW_TRIANGLES, decodeMesh, detectFormat, encodeMesh, finishMesh, importModel, occtToTriangles, parseObj, parseStl, type ImportedMesh, type StoredMesh } from '../../core/importers';
+import { SLOW_TRIANGLES, meshSizeParams, upgradeImportScale, decodeMesh, detectFormat, encodeMesh, finishMesh, importModel, occtToTriangles, parseObj, parseStl, type ImportedMesh, type StoredMesh } from '../../core/importers';
 import { looksLikeNewPart } from '../../core/intent';
 import { defaultValues, type GeoNode, type ModelDoc } from '../../core/model';
 import { PALETTE, placeElement, removeElement, type DropHit } from '../../core/place';
@@ -91,7 +91,14 @@ export function editParam(id: string, v: number | null) {
   const snap = currentSnap(); if (!snap) return;
   const s = get();
   const unreadable = s.unreadable.filter((x) => x !== id).concat(v === null ? [id] : []);
-  const draft = v === null ? s.draft ?? snap.values : { ...(s.draft ?? snap.values), [id]: v };
+  const base = s.draft ?? snap.values;
+  let draft = v === null ? base : { ...base, [id]: v };
+  // Kettenschloss: übrige Maße eines importierten Teils im selben Verhältnis mitziehen
+  const linked = meshSizeParams(snap.model);
+  if (v !== null && v > 0 && s.ratioLock && linked?.includes(id) && (base[id] ?? 0) > 0) {
+    const k = v / base[id];
+    for (const o of linked) if (o !== id) draft = { ...draft, [o]: base[o] * k };
+  }
   set({ unreadable, draft });
   if (v === null) return;
   window.clearTimeout(editTimer);
@@ -105,6 +112,7 @@ export function editParam(id: string, v: number | null) {
     const before = get().shown;
     const p = cur.model.parameters.find((x) => x.id === id);
     const changed = cur.model.parameters.filter((x) => Math.abs((values[x.id] ?? x.value) - (cur.values[x.id] ?? x.value)) > 1e-9);
+    const prop = changed.length > 1 && !!p && (meshSizeParams(cur.model)?.includes(id) ?? false) && changed.every((x) => meshSizeParams(cur.model)!.includes(x.id));
     // Zurück auf den gespeicherten Wert (z. B. nach ungültiger Zwischeneingabe): kein eigener Verlaufseintrag
     if (!changed.length) { set({ shown: { model: cur.model, values: cur.values, result: r, triangles: r.triangles }, paramErrors: [], draft: get().draft === values ? null : get().draft }); scheduleChecks(); return; }
     const snap2: H.Snap = { model: cur.model, values, locked: cur.locked };
@@ -112,7 +120,7 @@ export function editParam(id: string, v: number | null) {
       shown: { model: cur.model, values, result: r, triangles: r.triangles }, paramErrors: [], saveState: 'ungesichert',
       // Entwurf ist jetzt Teil des Verlaufs (außer es wurde inzwischen weitergetippt)
       draft: st.draft === values && !st.unreadable.length ? null : st.draft,
-      history: H.pushState(st.history, { kind: 'edit', title: changed.length === 1 && p ? `${p.label} ${fmt1(values[id])} ${p.unit}` : `${changed.length} Maße geändert`, detail: p ? `${p.label}: ${fmt1(cur.values[id] ?? p.value)} → ${fmt1(values[id])} ${p.unit}` : undefined, paramId: id, snap: snap2 }, { coalesceMs: 1500 }),
+      history: H.pushState(st.history, { kind: 'edit', title: prop ? `${p!.label} ${fmt1(values[id])} ${p!.unit}, proportional` : changed.length === 1 && p ? `${p.label} ${fmt1(values[id])} ${p.unit}` : `${changed.length} Maße geändert`, detail: prop ? changed.map((x) => `${x.label} ${fmt1(values[x.id])}`).join(' · ') + ' mm' : p ? `${p.label}: ${fmt1(cur.values[id] ?? p.value)} → ${fmt1(values[id])} ${p.unit}` : undefined, paramId: id, snap: snap2 }, { coalesceMs: 1500 }),
     }));
     scheduleChecks();
     if (before) {
@@ -229,7 +237,16 @@ export async function loadProjectText(path: string, text: string, opts: { quiet?
   let assets: Assets = {};
   try { assets = Object.fromEntries(Object.entries(p.project.assets).map(([k, x]) => [k, decodeMesh(x)])); }
   catch (e) { notify(`„${baseName(path)}“: eingebettetes Netz ist beschädigt.`, 'error', { details: [(e as Error).message] }); return false; }
-  const history = p.project.history ?? H.pushState(H.emptyHistory(), { kind: 'open', title: `Geöffnet: ${baseName(path)}`, snap: { model: p.project.model, values: p.project.values, locked: p.project.locked } });
+  let history = p.project.history ?? H.pushState(H.emptyHistory(), { kind: 'open', title: `Geöffnet: ${baseName(path)}`, snap: { model: p.project.model, values: p.project.values, locked: p.project.locked } });
+  // Ältere Importe mit Prozent-Skalierung auf Zielmaße in mm umstellen
+  const sizes = Object.fromEntries(Object.entries(assets).map(([k, m]) => [k, m.info.size])) as Record<string, [number, number, number]>;
+  if (Object.keys(sizes).length) {
+    history = { ...history, entries: history.entries.map((e) => {
+      if (!e.snap) return e;
+      const u = upgradeImportScale(e.snap.model, e.snap.values, sizes);
+      return u ? { ...e, snap: { ...e.snap, model: u.doc, values: u.values, locked: e.snap.locked.filter((id) => id !== 'skalierung') } } : e;
+    }) };
+  }
   const snap = H.current(history) ?? { model: p.project.model, values: p.project.values, locked: p.project.locked };
   const errs = await show(snap, { fit: true, assets });
   if (errs) { notify(`„${baseName(path)}“ enthält eine Geometrie, die sich nicht berechnen lässt.`, 'error', { details: errs }); return false; }
@@ -482,6 +499,7 @@ let viewerSetView: ((v: ViewName) => void) | null = null;
 export const registerViewer = (f: ((v: ViewName) => void) | null) => { viewerSetView = f; };
 export function setView(v: ViewName) { set({ view: v }); viewerSetView?.(v); }
 export const toggleDisplay = (k: 'dims' | 'edges' | 'grid') => set((s) => ({ display: { ...s.display, [k]: !s.display[k] } }));
+export function toggleRatioLock() { set((s) => ({ ratioLock: !s.ratioLock })); }
 export function toggleHistory() { const o = !get().historyOpen; set({ historyOpen: o }); try { localStorage.setItem('dk.historyOpen', o ? '1' : '0'); } catch { /* egal */ } }
 
 // ---------- Einstellungen, CLI ----------

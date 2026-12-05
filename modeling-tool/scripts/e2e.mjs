@@ -308,8 +308,15 @@ if (logDir) {
   await page.getByTestId('computing').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(500);
   check('STL-Import: Außenmaße 40 × 30 × 8 mm, Netz geschlossen', (await dims()).includes('40 × 30 × 8 mm') && /geschlossen: Bohrungen/.test(await hist()), await dims());
-  await field('skalierung').fill('150'); await page.waitForTimeout(1200);
-  check('Import skalierbar (150 % → 60 × 45 × 12 mm)', (await dims()).includes('60 × 45 × 12 mm'), await dims());
+  await field('groesseZ').fill('12'); await page.waitForTimeout(1200);
+  check('Import auf Maß skalieren: Höhe 12 mm, proportional → 60 × 45 × 12 mm', (await dims()).includes('60 × 45 × 12 mm') && (await field('groesseX').inputValue()) === '60', await dims());
+  check('Maßstab wird angezeigt (150 %)', (await derived('massstabZ')) === '150 %', await derived('massstabZ'));
+  check('Proportionale Änderung ist ein Verlaufseintrag', /Höhe \(Z\) 12 mm, proportional/.test(await hist()));
+  await page.getByTestId('ratio-lock').click();
+  await field('groesseX').fill('80'); await page.waitForTimeout(1200);
+  check('Kettenschloss offen: nur die Breite ändert sich (80 × 45 × 12 mm)', (await dims()).includes('80 × 45 × 12 mm'), await dims());
+  await field('groesseX').fill('60'); await page.waitForTimeout(1200);
+  await page.getByTestId('ratio-lock').click();
   await view('Oben');
   await page.waitForTimeout(200);
   await page.keyboard.press('i');
@@ -374,6 +381,17 @@ if (logDir) {
   check('STEP-Import über OpenCascade: Würfel 10 × 10 × 10 mm', (await dims()).includes('10 × 10 × 10 mm'), await dims());
   await page.screenshot({ path: join(out, '12b-import-step.png') });
 }
+
+// 13) Einstellungen: sofortige Auswahl wird vom Nachladen nicht überschrieben
+await page.getByTestId('project-menu').click();
+await page.getByTestId('menu-settings').click();
+await page.getByTestId('settings-dialog').getByRole('radio', { name: 'Dunkel' }).click();
+await page.waitForTimeout(1500);
+check('Einstellungen: Auswahl bleibt nach dem Nachladen erhalten', (await page.getByTestId('settings-dialog').getByRole('radio', { name: 'Dunkel' }).getAttribute('aria-checked')) === 'true');
+check('Einstellungen: kein „nicht erreichbar“ bei laufendem Dienst', !(await page.getByTestId('settings-dialog').innerText()).includes('nicht erreichbar'));
+await page.keyboard.press('Escape');
+await page.waitForTimeout(200);
+check('Abbrechen nimmt die Vorschau des Farbschemas zurück', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light');
 
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));
 await browser.close();

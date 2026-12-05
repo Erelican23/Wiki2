@@ -1,6 +1,6 @@
 {
   "name": "druckteil-konstrukteur",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Lokaler Prototyp: funktionale 3D-Druckteile per Texteingabe entwerfen (Claude-Code-CLI + JSCAD + Three.js)",
   "scripts": {
     "start": "concurrently -k -n backend,web -c blue,green \"npm:server\" \"npm:web\"",
