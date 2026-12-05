@@ -19,7 +19,7 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, dev
 const consoleErrors = [];
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
 await page.goto('http://localhost:5173/');
-await page.waitForSelector('text=Claude Code');
+await page.waitForSelector('button.cli:has-text("Claude Code")');
 
 const dims = async () => (await page.getByTestId('dims').innerText()).replace(/\s+/g, ' ');
 const derived = async (id) => (await page.locator(`[data-derived="${id}"] b`).innerText());
@@ -100,7 +100,7 @@ await page.getByRole('button', { name: 'Projekt speichern' }).click();
 const projPath = join(out, 'projekt.json');
 await (await dl).saveAs(projPath);
 await page.reload();
-await page.waitForSelector('text=Claude Code');
+await page.waitForSelector('button.cli:has-text("Claude Code")');
 const callsBeforeOpen = cliCalls();
 await page.getByTestId('open-file').setInputFiles(projPath);
 await page.getByTestId('params').waitFor();

@@ -7,6 +7,7 @@ import { trianglesToStl } from '../core/stl';
 import { ApiError, backendStatus, generateModel } from './api';
 import { NumberField } from './NumberField';
 import { Viewer, type ViewerHandle } from './Viewer';
+import { SettingsDialog, type CliStatus } from './Settings';
 
 interface Shown { model: ModelDoc; values: Record<string, number>; result: EvalSuccess; triangles: Float32Array }
 interface Problem { title: string; details: string[] }
@@ -36,13 +37,15 @@ export function App() {
   const [changes, setChanges] = useState<string[]>([]);
   const [history, setHistory] = useState<string[]>([]);
   const [mode, setMode] = useState<'aendern' | 'neu'>('aendern');
-  const [cli, setCli] = useState<string | null | undefined>(undefined);
+  const [cli, setCli] = useState<CliStatus | null | undefined>(undefined);
+  const [showSettings, setShowSettings] = useState(false);
   const [generationCount, setGenerationCount] = useState(0);
   const viewer = useRef<ViewerHandle>(null);
   const abortRef = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { backendStatus().then((s) => setCli(s ? s.version : null)); }, []);
+  const refreshCli = () => backendStatus().then((s) => setCli(s));
+  useEffect(() => { refreshCli(); }, []);
 
   /** Neues Modell übernehmen (aus Generierung oder Datei). Gibt false zurück, wenn es nicht berechenbar ist. */
   const adopt = (m: ModelDoc, v: Record<string, number>, fit: boolean): string[] | null => {
@@ -136,10 +139,13 @@ export function App() {
 
   return (
     <div className="app">
+      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} onSaved={refreshCli} />}
       <aside className="panel">
         <header>
           <h1>Druckteil-Konstrukteur</h1>
-          <div className={`cli ${cli === null ? 'bad' : ''}`}>{cli === undefined ? 'Prüfe Backend …' : cli ? `Claude Code ${cli.split(' ')[0]}` : 'Claude-Code-CLI nicht erreichbar'}</div>
+          <button className={`cli ${!cli?.version || cli.loggedIn === false ? 'bad' : ''}`} onClick={() => setShowSettings(true)} title="Einstellungen">
+            {cli === undefined ? 'Prüfe …' : !cli ? 'Backend nicht erreichbar' : !cli.version ? 'Claude-CLI nicht gefunden ⚙' : cli.loggedIn === false ? `Claude Code ${cli.version.split(' ')[0]} · nicht angemeldet ⚙` : `Claude Code ${cli.version.split(' ')[0]} ⚙`}
+          </button>
         </header>
 
         <section className="prompt-box">

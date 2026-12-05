@@ -29,6 +29,23 @@ Optionale Umgebungsvariablen für das Backend:
 
 Windows ohne `claude` im PATH (nur die in der Claude-Desktop-App mitgelieferte CLI): `$env:CLAUDE_CLI = "$env:APPDATA\Claude\claude-code\<version>\<hash>\claude.exe"; npm start`. Diese CLI muss vorher einmal per `& $env:CLAUDE_CLI` gestartet und mit `/login` angemeldet werden (`& $env:CLAUDE_CLI auth status` zeigt `"loggedIn": true`).
 
+## Desktop-App für Windows (.exe mit Installer)
+
+```bash
+npm install
+npm run dist       # erzeugt release/Druckteil-Konstrukteur-Setup-<version>.exe
+```
+
+Der Installer legt Startmenü- und Desktop-Verknüpfung an und braucht keine Administratorrechte. Er ist nicht signiert,
+daher zeigt Windows SmartScreen beim ersten Start „Weitere Informationen → Trotzdem ausführen“.
+`npm run desktop` startet die Desktop-Version ohne Installer (zum Testen).
+
+In der Desktop-App läuft das Backend im Hauptprozess von Electron auf einem freien Port, nur auf 127.0.0.1 erreichbar.
+Die Claude-CLI wird automatisch gesucht, in dieser Reihenfolge: eigener Pfad aus den Einstellungen, `CLAUDE_CLI`, `PATH`,
+dann die neueste CLI der Claude-Desktop-App (`%APPDATA%\Claude\claude-code\<version>\…\claude.exe`). Die Einstellungen
+(Klick auf die CLI-Anzeige oben links) liegen in `%APPDATA%\Druckteil-Konstrukteur\settings.json`.
+Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
+
 ## Wie die App die Claude-Code-CLI verwendet
 
 Nur bei „Modell erstellen“ und „Änderung anwenden“ ruft das Backend (`server/claude.ts`) die CLI auf:

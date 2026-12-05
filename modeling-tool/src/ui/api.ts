@@ -25,6 +25,6 @@ export async function generateModel(body: GenerateBody, signal?: AbortSignal): P
   return data;
 }
 
-export async function backendStatus(): Promise<{ cli: string; version: string | null } | null> {
+export async function backendStatus(): Promise<{ cli: string; source: string; version: string | null; loggedIn: boolean | null } | null> {
   try { const r = await fetch('/api/status'); return r.ok ? await r.json() : null; } catch { return null; }
 }

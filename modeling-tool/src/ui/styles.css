@@ -53,3 +53,18 @@ legend { font-size: 12px; font-weight: 600; color: #5b6675; padding: 0 4px; }
 .overlay-alert.warn { background: #fffbe6; border: 1px solid #f0d58a; }
 .empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #5b6675; pointer-events: none; text-align: center; padding: 40px; }
 .empty .small { font-size: 12px; }
+
+button.cli { border: none; background: transparent; padding: 2px 4px; font-size: 12px; color: #4b7a3a; }
+button.cli.bad { color: #b42318; }
+.modal-bg { position: fixed; inset: 0; background: rgba(15, 20, 27, .45); display: grid; place-items: center; z-index: 50; }
+.modal { width: 560px; max-width: calc(100vw - 40px); background: #fff; border-radius: 12px; padding: 20px 22px; box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+.modal h2 { margin: 0 0 12px; font-size: 18px; }
+.modal h3 { margin: 10px 0 6px; font-size: 13px; color: #5b6675; text-transform: uppercase; letter-spacing: .05em; }
+.modal .lbl { display: block; font-size: 13px; margin: 12px 0 4px; }
+.modal .txt { width: 100%; font: inherit; padding: 7px 9px; border: 1px solid #c4ccd6; border-radius: 6px; }
+.modal .mono { font-family: Consolas, ui-monospace, monospace; font-size: 12.5px; word-break: break-all; }
+.modal .hint { font-size: 12px; color: #5b6675; }
+.modal .actions { display: flex; gap: 8px; margin-top: 16px; }
+.cli-box { border-radius: 8px; padding: 10px 12px; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+.cli-box.ok { background: #e7f6ed; border: 1px solid #b7e2c6; }
+.cli-box.bad { background: #fdecea; border: 1px solid #f3b4ad; }

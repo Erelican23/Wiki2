@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const PORT = 18787;
 const logDir = mkdtempSync(join(tmpdir(), 'fake-claude-'));
+const settingsFile = join(mkdtempSync(join(tmpdir(), 'druckteil-settings-')), 'settings.json');
 let server: ChildProcess;
 const calls = () => readdirSync(logDir).sort().map((f) => JSON.parse(readFileSync(join(logDir, f), 'utf8')) as { args: string[]; prompt: string });
 const post = async (body: unknown) => {
@@ -15,7 +16,7 @@ const post = async (body: unknown) => {
 
 beforeAll(async () => {
   server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { // ohne npx, damit es auch unter Windows startet
-    env: { ...process.env, PORT: String(PORT), CLAUDE_CLI: join(__dirname, 'fake-claude.mjs'), FAKE_CLAUDE_LOG: logDir },
+    env: { ...process.env, PORT: String(PORT), CLAUDE_CLI: join(__dirname, 'fake-claude.mjs'), FAKE_CLAUDE_LOG: logDir, DRUCKTEIL_SETTINGS: settingsFile },
     stdio: 'pipe',
   });
   await new Promise<void>((res, rej) => {
@@ -29,6 +30,21 @@ describe('Backend mit Test-Double der CLI', () => {
   it('meldet die CLI-Version', async () => {
     const r = await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json());
     expect(r.version).toMatch(/9\.9\.9/);
+    expect(r.loggedIn).toBe(true);
+    expect(r.source).toBe('umgebung');
+  });
+
+  it('CLI-Pfad aus den Einstellungen hat Vorrang und lässt sich wieder leeren', async () => {
+    const put = (b: unknown) => fetch(`http://127.0.0.1:${PORT}/api/settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((x) => x.json());
+    await put({ cliPath: '/gibt/es/nicht/claude' });
+    const s = await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json());
+    expect(s.source).toBe('einstellung');
+    expect(s.version).toBeNull();
+    const g = await post({ prompt: 'Abstandshalter' });
+    expect(g.status).toBe(503);
+    expect(g.data.error).toMatch(/nicht gefunden/);
+    await put({ cliPath: '' });
+    expect((await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json())).source).toBe('umgebung');
   });
 
   it('ruft die CLI im Print-Modus ohne Werkzeuge auf und übergibt Formatbeschreibung + Prompt über stdin', async () => {
