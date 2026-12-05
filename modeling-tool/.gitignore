@@ -1,0 +1,5 @@
+node_modules/
+dist/
+acceptance-output/
+dist-electron/
+release/

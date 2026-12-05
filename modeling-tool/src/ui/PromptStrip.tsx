@@ -1,0 +1,204 @@
+/**
+ * Eingabezeile unter dem Modell und Startansicht. Beide teilen sich den Text im Store.
+ * Klingt eine Eingabe nach einem neuen Bauteil, fragt ein Hinweis nach (ersetzt den früheren Modusschalter).
+ */
+import { useEffect, useRef, useState } from 'react';
+import templates from '../templates/templates.json';
+import { evaluateModel, triangulate } from '../core/geometry';
+import { defaultValues, type ModelDoc } from '../core/model';
+import { Busy, QuestionCard } from './HistoryPanel';
+import { Icon } from './icons';
+import { baseName, isDesktop } from './platform';
+import * as A from './state/actions';
+import { get, set, useApp, type CliStatus } from './state/store';
+import { renderThumb } from './thumbs';
+import { IconButton } from './ui';
+
+export interface Template { id: string; name: string; description: string; model: ModelDoc }
+export const TEMPLATES = templates as unknown as Template[];
+const thumbCache = new Map<string, string>();
+/** Vorschaubilder der Vorlagen, nacheinander erzeugt, damit die Oberfläche nicht hängt */
+export function useTemplateThumbs() {
+  const [thumbs, setThumbs] = useState<Record<string, string>>(() => Object.fromEntries(thumbCache));
+  useEffect(() => {
+    let i = 0; let alive = true;
+    const next = () => {
+      if (!alive) return;
+      const t = TEMPLATES[i++]; if (!t) return;
+      if (!thumbCache.has(t.id)) {
+        const r = evaluateModel(t.model, defaultValues(t.model));
+        if (r.ok) { thumbCache.set(t.id, renderThumb(triangulate(r.geom))); setThumbs(Object.fromEntries(thumbCache)); }
+      }
+      window.setTimeout(next, 0);
+    };
+    next();
+    return () => { alive = false; };
+  }, []);
+  return thumbs;
+}
+
+export const cliReady = (c: CliStatus | null | undefined) => c === undefined || (!!c?.version && c.loggedIn !== false);
+export function cliLabel(c: CliStatus | null | undefined) {
+  if (c === undefined) return 'Prüfe Claude …';
+  if (!c) return 'Lokaler Dienst nicht erreichbar';
+  if (!c.version) return 'Claude-CLI nicht gefunden';
+  if (c.loggedIn === false) return 'Claude nicht angemeldet';
+  return 'Claude bereit';
+}
+
+function CliStatusButton() {
+  const cli = useApp((s) => s.cli);
+  const ok = cliReady(cli) && cli !== undefined;
+  return (
+    <button type="button" className={`cli ${cli === undefined ? '' : ok ? 'ok' : 'bad'}`} onClick={() => set({ dialog: 'settings' })} data-testid="cli-status"
+      title={cli?.version ? `Claude Code ${cli.version}` : undefined}>
+      <span className="dot" aria-hidden="true" />{cliLabel(cli)}
+    </button>
+  );
+}
+
+function useAutoGrow(value: string, maxRows: number) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    el.style.height = 'auto';
+    const lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
+    el.style.height = `${Math.min(el.scrollHeight, lh * maxRows + 16)}px`;
+  }, [value, maxRows]);
+  return ref;
+}
+
+function ImageChip() {
+  const image = useApp((s) => s.image);
+  if (!image) return null;
+  return (
+    <span className="img-chip"><img src={image.dataUrl} alt="" /><span className="nm">{image.name}</span>
+      <IconButton icon="x" size={12} label="Bild entfernen" onClick={A.clearImage} /></span>
+  );
+}
+
+function NewPartHint() {
+  const hint = useApp((s) => s.newPartHint);
+  if (!hint) return null;
+  return (
+    <div className="np-hint" role="alert" data-testid="newpart-hint">
+      <Icon name="info" size={14} />
+      <span>Das klingt nach einem neuen Bauteil. Das jetzige bleibt im Verlauf erhalten.</span>
+      <button type="button" className="btn small primary" onClick={() => void A.send(hint, { mode: 'new' })} data-testid="newpart-yes">Neues Bauteil anlegen</button>
+      <button type="button" className="btn small" onClick={() => void A.send(hint, { mode: 'change' })} data-testid="newpart-no">Als Änderung senden</button>
+      <IconButton icon="x" size={12} label="Hinweis schließen" onClick={() => set({ newPartHint: null })} />
+    </div>
+  );
+}
+
+export function PromptStrip() {
+  const text = useApp((s) => s.prompt);
+  const busy = useApp((s) => !!s.busy);
+  const question = useApp((s) => !!s.question);
+  const historyOpen = useApp((s) => s.historyOpen);
+  const ta = useAutoGrow(text, 4);
+  const go = (mode?: 'new' | 'change') => { if (text.trim()) void A.send(text, mode ? { mode } : {}); };
+  const placeholder = question ? 'Antwort auf die Rückfrage' : 'Änderung beschreiben, z. B. „Bohrungen durch Langlöcher ersetzen“';
+  return (
+    <section className="prompt" data-testid="prompt" aria-label="Eingabe an Claude">
+      <NewPartHint />
+      <div className="prompt-row">
+        {!historyOpen && <IconButton icon="history" label="Verlauf einblenden" onClick={A.toggleHistory} side="top" data-testid="history-toggle" />}
+        <IconButton icon="image" label="Skizze oder Foto anhängen (auch Einfügen mit Strg+V)" onClick={() => void A.pickImage()} disabled={busy} side="top" />
+        <ImageChip />
+        <textarea id="prompt-input" ref={ta} rows={1} value={text} disabled={busy} placeholder={placeholder} aria-label={question ? 'Antwort an Claude' : 'Änderung an Claude'}
+          onChange={(e) => set({ prompt: e.target.value, newPartHint: null })}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
+        {!question && <button type="button" className="btn ghost" disabled={busy || !text.trim()} onClick={() => go('new')} title="Text als neues Bauteil an Claude schicken" data-testid="send-new">Neues Bauteil</button>}
+        <button type="button" className="btn primary" disabled={busy || !text.trim()} onClick={() => go()} data-testid="send"><Icon name="send" />{question ? 'Antworten' : 'Ändern'}</button>
+        <CliStatusButton />
+      </div>
+    </section>
+  );
+}
+
+const EXAMPLES = ['Abstandshalter, 10 mm hoch, Ø 12 mm, Bohrung für M5', 'Winkel 40 × 40 mm, 20 mm breit, 3 mm stark, je zwei Bohrungen M4', 'Kabelhalter für 3 Kabel mit Ø 6 mm zum Anschrauben'];
+
+export function StartScreen() {
+  const text = useApp((s) => s.prompt);
+  const busy = useApp((s) => !!s.busy);
+  const question = useApp((s) => s.question);
+  const qEntry = useApp((s) => (s.question ? s.history.entries.find((e) => e.id === s.question!.entryId) : undefined));
+  const recent = useApp((s) => s.recent);
+  const cli = useApp((s) => s.cli);
+  const notes = useApp((s) => s.history.entries);
+  const thumbs = useTemplateThumbs();
+  const ta = useAutoGrow(text, 6);
+  useEffect(() => { if (!busy) ta.current?.focus(); }, [busy, ta]);
+  const go = () => { if (text.trim()) void A.send(text); };
+  const lastError = [...notes].reverse().find((e) => e.kind === 'note' && e.level === 'error' && Date.now() - e.time < 10 * 60_000);
+
+  return (
+    <div className="start" data-testid="start">
+      <div className="start-in">
+        <h1>Was soll gedruckt werden?</h1>
+        <p className="lead">Bauteil mit den wichtigen Maßen beschreiben. Fehlende Maße fragt Claude nach oder schlägt sie vor.</p>
+        {question && qEntry?.questions && <div className="start-q"><b>Claude fragt nach</b><QuestionCard questions={qEntry.questions} hints={qEntry.hints} active={!busy} /></div>}
+        <div className={`start-box ${busy ? 'is-busy' : ''}`}>
+          <textarea id="prompt-input" ref={ta} rows={2} value={text} disabled={busy} aria-label={question ? 'Antwort an Claude' : 'Bauteil beschreiben'}
+            placeholder={question ? 'Antwort auf die Rückfrage' : 'z. B. „U-Halter für ein Netzteil 60 × 30 mm, 3 mm Wand, zum Anschrauben“'}
+            onChange={(e) => set({ prompt: e.target.value })}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
+          <div className="start-bar">
+            <button type="button" className="btn ghost" onClick={() => void A.pickImage()} disabled={busy}><Icon name="image" />Skizze oder Foto</button>
+            <ImageChip />
+            <div className="grow" />
+            <CliStatusButton />
+            <button type="button" className="btn primary" disabled={busy || !text.trim() || !cliReady(cli)} onClick={go} data-testid="send"><Icon name="send" />{question ? 'Antworten' : 'Erstellen'}</button>
+          </div>
+          {busy && <Busy compact />}
+        </div>
+        {lastError && !busy && (
+          <div className="start-err" role="alert" data-testid="gen-error"><Icon name="warn" size={14} /><div><b>{lastError.title}</b>
+            {!!lastError.details?.length && <details><summary>Technische Details</summary><ul>{lastError.details.slice(0, 8).map((d, i) => <li key={i}>{d}</li>)}</ul></details>}</div></div>
+        )}
+        {!question && !busy && <div className="examples">{EXAMPLES.map((x) => <button key={x} type="button" className="chip" onClick={() => { set({ prompt: x }); ta.current?.focus(); }}>{x}</button>)}</div>}
+
+        <h2 className="start-h">Vorlagen, sofort bearbeitbar</h2>
+        <div className="tgrid">
+          {TEMPLATES.map((t) => (
+            <button key={t.id} type="button" className="tcard" onClick={() => void A.loadTemplate(t)} data-template={t.id} disabled={busy}>
+              <span className="thumb">{thumbs[t.id] ? <img src={thumbs[t.id]} alt="" /> : <span className="spin" />}</span>
+              <b>{t.name}</b>
+            </button>
+          ))}
+        </div>
+
+        <div className="start-cols">
+          <div>
+            <h2 className="start-h">Vorhandenes öffnen</h2>
+            <div className="start-acts">
+              <button type="button" className="btn" onClick={() => void A.open()}><Icon name="folder" />Projekt öffnen</button>
+              <button type="button" className="btn" onClick={A.pickImport} data-testid="import"><Icon name="down" />STL, 3MF, STEP importieren</button>
+            </div>
+            <p className="small">Dateien lassen sich auch ins Fenster ziehen.</p>
+          </div>
+          {isDesktop && recent.length > 0 && (
+            <div>
+              <h2 className="start-h">Zuletzt bearbeitet</h2>
+              <ul className="recent">
+                {recent.slice(0, 5).map((r) => (
+                  <li key={r.path}><button type="button" className="linklike" title={r.path} onClick={() => void A.openRecent(r.path)}>{r.name || baseName(r.path)}</button>
+                    <span className="small">{new Date(r.time).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}</span></li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+        <PreviousHint />
+      </div>
+    </div>
+  );
+}
+
+function PreviousHint() {
+  const prev = useApp((s) => s.previous);
+  if (!prev) return null;
+  return <p className="small">„{prev.title}“ ist noch da: <button type="button" className="linklike" onClick={A.undo}>zurückholen</button> (Strg+Z).</p>;
+}
+

@@ -1,0 +1,100 @@
+/**
+ * Zentraler Zustand der Oberfläche. Ein kleiner Store mit useSyncExternalStore:
+ * Komponenten lesen per Selektor, Befehle (actions.ts) schreiben über set().
+ */
+import { useSyncExternalStore } from 'react';
+import type { PrintCheck } from '../../core/checks';
+import { emptyHistory, type History } from '../../core/history';
+import type { ImportedMesh } from '../../core/importers';
+import type { Frage, HoleStandard, ModelDoc } from '../../core/model';
+import type { ThreeMfObject } from '../../core/threemfImport';
+import type { AppSettings } from '../api';
+import type { Computed } from '../geomClient';
+import type { RecentFile } from '../platform';
+import type { Measurement, ViewName } from '../Viewer';
+
+export interface CliStatus { cli: string; source: string; version: string | null; loggedIn: boolean | null }
+export interface Shown { model: ModelDoc; values: Record<string, number>; result: Computed; triangles: Float32Array }
+export type Tool = 'orbit' | 'insert' | 'measure' | 'cut';
+export type Assets = Record<string, ImportedMesh>;
+export interface Notice { id: number; text: string; level: 'info' | 'error' | 'ok'; details?: string[]; action?: { label: string; run: () => void } }
+export type Dialog = null | 'settings' | 'templates' | 'shortcuts';
+
+/** Gesichertes Projekt, falls „Neu“ versehentlich gedrückt wurde (Strg+Z holt es zurück) */
+export interface PrevProject { history: History; assets: Assets; title: string; projectPath: string | null; saveState: AppState['saveState'] }
+
+export interface AppState {
+  history: History;
+  assets: Assets;
+  /** Werte, wie sie in den Feldern stehen (können ungültig sein); null = Werte des aktuellen Zustands */
+  draft: Record<string, number> | null;
+  unreadable: string[];
+  paramErrors: string[];
+  /** Zuletzt gültig berechneter Stand (Vorschau) */
+  shown: Shown | null;
+  title: string;
+  projectPath: string | null;
+  saveState: 'leer' | 'gesichert' | 'ungesichert';
+  previous: PrevProject | null;
+
+  busy: { startedAt: number; prompt: string; isChange: boolean } | null;
+  question: { entryId: string; originalPrompt: string; questions: Frage[] } | null;
+  image: { name: string; dataUrl: string } | null;
+  newPartHint: string | null;
+  /** Text in der Eingabezeile (geteilt zwischen Startansicht, Eingabezeile und Antwort-Chips) */
+  prompt: string;
+
+  tool: Tool;
+  insert: { item: string; standard: HoleStandard; diameter: number | null };
+  clip: { axis: 'x' | 'y' | 'z'; pos: number; flip: boolean };
+  measurement: Measurement | null;
+  compare: { triangles: Float32Array; label: string } | null;
+  display: { dims: boolean; edges: boolean; grid: boolean };
+  view: ViewName;
+  fitKey: number;
+  checks: PrintCheck[] | null;
+  highlight: string[];
+  focusGroup: string | null;
+  computing: boolean;
+  importing: string | null;
+
+  historyOpen: boolean;
+  inspectorOpen: boolean;
+  dialog: Dialog;
+  pick3mf: { file: string; objects: ThreeMfObject[]; skipped: string[]; warnings: string[] } | null;
+  notice: Notice | null;
+  cli: CliStatus | null | undefined;
+  settings: AppSettings;
+  recent: RecentFile[];
+  dark: boolean;
+}
+
+const readPref = (k: string, d: boolean) => { try { const v = localStorage.getItem(k); return v === null ? d : v === '1'; } catch { return d; } };
+
+export const initialState = (): AppState => ({
+  history: emptyHistory(), assets: {}, draft: null, unreadable: [], paramErrors: [], shown: null,
+  title: 'Neues Bauteil', projectPath: null, saveState: 'leer', previous: null,
+  busy: null, question: null, image: null, newPartHint: null, prompt: '',
+  tool: 'orbit', insert: { item: 'durchgang', standard: 'M3', diameter: null }, clip: { axis: 'x', pos: 0.5, flip: false }, measurement: null, compare: null,
+  display: { dims: true, edges: true, grid: true }, view: 'iso', fitKey: 0, checks: null, highlight: [], focusGroup: null, computing: false, importing: null,
+  historyOpen: readPref('dk.historyOpen', typeof window !== 'undefined' ? window.innerWidth >= 1440 : true), inspectorOpen: true,
+  dialog: null, pick3mf: null, notice: null, cli: undefined, settings: {}, recent: [], dark: false,
+});
+
+let state: AppState = initialState();
+const listeners = new Set<() => void>();
+
+export const get = () => state;
+export function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
+  const p = typeof patch === 'function' ? patch(state) : patch;
+  state = { ...state, ...p };
+  listeners.forEach((l) => l());
+}
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+
+export function useApp<T>(sel: (s: AppState) => T): T {
+  return useSyncExternalStore(subscribe, () => sel(state));
+}
+
+/** Nur für Tests: Zustand zurücksetzen */
+export function resetStore() { state = initialState(); listeners.forEach((l) => l()); }

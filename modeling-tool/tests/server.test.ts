@@ -1,0 +1,129 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const PORT = 18787;
+const logDir = mkdtempSync(join(tmpdir(), 'fake-claude-'));
+const settingsFile = join(mkdtempSync(join(tmpdir(), 'druckteil-settings-')), 'settings.json');
+let server: ChildProcess;
+const calls = () => readdirSync(logDir).sort().map((f) => JSON.parse(readFileSync(join(logDir, f), 'utf8')) as { args: string[]; prompt: string });
+const post = async (body: unknown) => {
+  const r = await fetch(`http://127.0.0.1:${PORT}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, data: await r.json() };
+};
+
+beforeAll(async () => {
+  server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { // ohne npx, damit es auch unter Windows startet
+    env: { ...process.env, PORT: String(PORT), CLAUDE_CLI: join(__dirname, 'fake-claude.mjs'), FAKE_CLAUDE_LOG: logDir, DRUCKTEIL_SETTINGS: settingsFile },
+    stdio: 'pipe',
+  });
+  await new Promise<void>((res, rej) => {
+    server.stdout!.on('data', (d) => { if (String(d).includes('Backend läuft')) res(); });
+    setTimeout(() => rej(new Error('Server startet nicht')), 20000);
+  });
+}, 30000);
+afterAll(() => { server?.kill(); });
+
+describe('Backend mit Test-Double der CLI', () => {
+  it('meldet die CLI-Version', async () => {
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json());
+    expect(r.version).toMatch(/9\.9\.9/);
+    expect(r.loggedIn).toBe(true);
+    expect(r.source).toBe('umgebung');
+  });
+
+  it('CLI-Pfad aus den Einstellungen hat Vorrang und lässt sich wieder leeren', async () => {
+    const put = (b: unknown) => fetch(`http://127.0.0.1:${PORT}/api/settings`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((x) => x.json());
+    await put({ cliPath: '/gibt/es/nicht/claude' });
+    try {
+      const s = await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json());
+      expect(s.source).toBe('einstellung');
+      expect(s.version).toBeNull();
+      const g = await post({ prompt: 'Abstandshalter' });
+      expect(g.status).toBe(503);
+      expect(g.data.error).toMatch(/nicht gefunden/);
+    } finally { await put({ cliPath: '' }); }
+    expect((await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json())).source).toBe('umgebung');
+  });
+
+  it('ruft die CLI im Print-Modus ohne Werkzeuge auf und übergibt Formatbeschreibung + Prompt über stdin', async () => {
+    const r = await post({ prompt: 'Erstelle einen U-förmigen Halter …' });
+    expect(r.status).toBe(200);
+    expect(r.data.response.status).toBe('modell');
+    const c = calls().at(-1)!;
+    expect(c.args).toEqual(['-p', '--output-format', 'json', '--tools', '', '--no-session-persistence']);
+    expect(c.prompt).toMatch(/druckteil-modell/);
+    expect(c.prompt).toMatch(/Wunsch des Nutzers: Erstelle einen U-förmigen Halter/);
+  });
+
+  it('Folgeprompt: aktuelle Modellbeschreibung und eingestellte Werte gehen mit, Ergebnis behält Spiel 0,8', async () => {
+    const m = JSON.parse(readFileSync(join(__dirname, 'fixtures/u-halter.json'), 'utf8')).modell;
+    const values = Object.fromEntries(m.parameters.map((p: { id: string; value: number }) => [p.id, p.value]));
+    values.spiel = 0.8;
+    const r = await post({ prompt: 'Ersetze die runden Bohrungen durch 8 mm lange Langlöcher parallel zu den langen Seiten', model: m, values });
+    expect(r.status).toBe(200);
+    const p = calls().at(-1)!.prompt;
+    expect(p).toMatch(/Änderungswunsch: Ersetze die runden Bohrungen/);
+    expect(p).toMatch(/- spiel \(Spiel pro Seite\): 0\.8 mm/);
+    expect(p).toMatch(/"id":"spiel"[^}]*"value":0\.8/);
+    const params = r.data.response.modell.parameters;
+    expect(params.find((x: { id: string }) => x.id === 'spiel').value).toBe(0.8);
+    expect(params.find((x: { id: string }) => x.id === 'lochBreite').value).toBe(4);
+    expect(params.find((x: { id: string }) => x.id === 'langlochLaenge')).toBeTruthy();
+  });
+
+  it('Rückfrage und Antwort darauf', async () => {
+    const q = await post({ prompt: 'Ein kleines Gehäuse für eine Platine' });
+    expect(q.data.response.status).toBe('rueckfrage');
+    expect(q.data.response.fragen[0].optionen).toContain('60 × 40 × 20 mm');
+    const a = await post({ prompt: '60 × 40 × 20 mm', clarification: { originalPrompt: 'Ein kleines Gehäuse für eine Platine', questions: q.data.response.fragen } });
+    expect(a.data.response.status).toBe('modell');
+    expect(calls().at(-1)!.prompt).toMatch(/Antwort des Nutzers: 60 × 40 × 20 mm/);
+  });
+
+  it('ungültige Antwort wird mit Fehlerliste einmal zur Korrektur zurückgegeben', async () => {
+    const before = calls().length;
+    const r = await post({ prompt: 'KAPUTT bitte' });
+    expect(r.status).toBe(200);
+    expect(r.data.attempts).toBe(2);
+    const repair = calls()[before + 1].prompt;
+    expect(repair).toMatch(/## Korrektur/);
+    expect(repair).toMatch(/unbekannter Knotentyp "sphere"/);
+  });
+
+  it('JSON in Code-Fences wird akzeptiert', async () => {
+    const r = await post({ prompt: 'Abstandshalter FENCE' });
+    expect(r.data.response.modell.name).toMatch(/Abstandshalter/);
+  });
+
+  it('Bild geht als stream-json-Nachricht mit Bildblock an die CLI', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const r = await post({ prompt: 'Bauteil wie auf der Skizze', image: png });
+    expect(r.status).toBe(200);
+    expect(r.data.response.modell.name).toMatch(/Abstandshalter/);
+    const c = calls().at(-1)! as { args: string[]; prompt: string; hasImage: boolean };
+    expect(c.args.slice(0, 6)).toEqual(['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']);
+    expect(c.hasImage).toBe(true);
+    expect(c.prompt).toMatch(/Bild beigefügt/);
+    expect((await post({ prompt: 'x', image: 'data:text/html;base64,PGI+' })).status).toBe(400);
+  });
+
+  it('importiertes Netz: Kenndaten gehen an Claude, Prüfung mit Platzhalter, unbekannte Netze abgelehnt', async () => {
+    const model = { format: 'druckteil-modell', version: 1, name: 'Import', parameters: [{ id: 'skalierung', label: 'Skalierung', unit: '%', value: 100, source: 'angegeben' }], geometry: { type: 'mesh', ref: 'import1', scale: 'skalierung / 100' } };
+    const meshes = { import1: { name: 'Gehäuse.stl', size: [30, 20, 10], triangles: 1200, closed: true } };
+    const r = await post({ prompt: 'Oben mittig eine M4-Bohrung', model, values: { skalierung: 100 }, meshes });
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(r.data.response.modell.geometry)).toMatch(/"ref":"import1"/);
+    const c = calls().at(-1)!;
+    expect(c.prompt).toMatch(/import1: „Gehäuse.stl“, 30 × 20 × 10 mm/);
+    expect(c.prompt).not.toMatch(/triangles"/);
+    expect((await post({ prompt: 'x', model, values: {} })).status).toBe(400);
+  });
+
+  it('lehnt ein ungültiges aktuelles Modell ab', async () => {
+    const r = await post({ prompt: 'x', model: { format: 'falsch' } });
+    expect(r.status).toBe(400);
+  });
+});

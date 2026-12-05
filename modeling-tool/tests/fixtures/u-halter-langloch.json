@@ -1,0 +1,336 @@
+{
+  "status": "modell",
+  "hinweise": [
+    "Runde Bohrungen durch Langlöcher ersetzt; Lochbreite (4 mm) übernommen."
+  ],
+  "modell": {
+    "format": "druckteil-modell",
+    "version": 1,
+    "name": "U-Halter mit Langloch-Laschen",
+    "description": "U-förmiger Halter für ein 50 mm breites Bauteil, mit zwei seitlichen Schraublaschen.",
+    "parameters": [
+      {
+        "id": "laenge",
+        "label": "Länge",
+        "unit": "mm",
+        "value": 70,
+        "min": 10,
+        "max": 300,
+        "step": 1,
+        "source": "angegeben",
+        "group": "Grundform"
+      },
+      {
+        "id": "bauteilBreite",
+        "label": "Bauteilbreite",
+        "unit": "mm",
+        "value": 50,
+        "min": 5,
+        "max": 250,
+        "step": 0.5,
+        "source": "angegeben",
+        "group": "Grundform"
+      },
+      {
+        "id": "spiel",
+        "label": "Spiel pro Seite",
+        "unit": "mm",
+        "value": 0.8,
+        "min": 0,
+        "max": 5,
+        "step": 0.1,
+        "source": "angegeben",
+        "group": "Grundform"
+      },
+      {
+        "id": "wandstaerke",
+        "label": "Wandstärke",
+        "unit": "mm",
+        "value": 3,
+        "min": 1,
+        "max": 10,
+        "step": 0.5,
+        "source": "angegeben",
+        "group": "Grundform"
+      },
+      {
+        "id": "bodenstaerke",
+        "label": "Bodenstärke",
+        "unit": "mm",
+        "value": 3,
+        "min": 1,
+        "max": 10,
+        "step": 0.5,
+        "source": "angegeben",
+        "group": "Grundform"
+      },
+      {
+        "id": "wandhoehe",
+        "label": "Wandhöhe über Boden",
+        "unit": "mm",
+        "value": 20,
+        "min": 2,
+        "max": 150,
+        "step": 1,
+        "source": "angegeben",
+        "group": "Grundform"
+      },
+      {
+        "id": "laschenBreite",
+        "label": "Laschenbreite (entlang der Länge)",
+        "unit": "mm",
+        "value": 16,
+        "min": 6,
+        "max": "laenge",
+        "step": 1,
+        "source": "vorschlag",
+        "group": "Schraublaschen"
+      },
+      {
+        "id": "laschenAusladung",
+        "label": "Laschenausladung",
+        "unit": "mm",
+        "value": 12,
+        "min": 6,
+        "max": 60,
+        "step": 1,
+        "source": "vorschlag",
+        "group": "Schraublaschen"
+      },
+      {
+        "id": "laschenDicke",
+        "label": "Laschendicke",
+        "unit": "mm",
+        "value": 3,
+        "min": 1.5,
+        "max": "bodenstaerke + wandhoehe",
+        "step": 0.5,
+        "source": "vorschlag",
+        "group": "Schraublaschen"
+      },
+      {
+        "id": "lochBreite",
+        "label": "Langlochbreite",
+        "unit": "mm",
+        "value": 4,
+        "min": 1,
+        "max": 20,
+        "step": 0.1,
+        "source": "angegeben",
+        "group": "Schraublaschen"
+      },
+      {
+        "id": "langlochLaenge",
+        "label": "Langloch-Gesamtlänge",
+        "unit": "mm",
+        "value": 8,
+        "min": "lochBreite + 0.5",
+        "max": "laschenBreite - 2",
+        "step": 0.5,
+        "source": "angegeben",
+        "group": "Schraublaschen",
+        "hint": "Gesamtlänge inklusive der runden Enden, parallel zu den langen Seiten"
+      }
+    ],
+    "derived": [
+      {
+        "id": "lichteWeite",
+        "label": "Lichte Weite",
+        "unit": "mm",
+        "expr": "bauteilBreite + 2 * spiel"
+      },
+      {
+        "id": "aussenBreite",
+        "label": "Außenbreite U",
+        "unit": "mm",
+        "expr": "lichteWeite + 2 * wandstaerke"
+      },
+      {
+        "id": "gesamtHoehe",
+        "label": "Gesamthöhe",
+        "unit": "mm",
+        "expr": "bodenstaerke + wandhoehe"
+      },
+      {
+        "id": "laschenMitteX",
+        "expr": "aussenBreite / 2 + laschenAusladung / 2"
+      },
+      {
+        "id": "langlochGerade",
+        "expr": "langlochLaenge - lochBreite"
+      }
+    ],
+    "constraints": [
+      {
+        "expr": "laschenAusladung - lochBreite",
+        "min": 2,
+        "message": "Das Langloch ist zu breit für die Laschenausladung (mind. 1 mm Rand je Seite)."
+      },
+      {
+        "expr": "laschenBreite - langlochLaenge",
+        "min": 2,
+        "message": "Das Langloch ist zu lang für die Laschenbreite (mind. 1 mm Rand je Seite)."
+      }
+    ],
+    "geometry": {
+      "type": "subtract",
+      "children": [
+        {
+          "type": "union",
+          "children": [
+            {
+              "type": "subtract",
+              "label": "U-Profil",
+              "children": [
+                {
+                  "type": "box",
+                  "label": "Außenkörper",
+                  "size": [
+                    "aussenBreite",
+                    "laenge",
+                    "gesamtHoehe"
+                  ],
+                  "center": [
+                    0,
+                    0,
+                    "gesamtHoehe / 2"
+                  ]
+                },
+                {
+                  "type": "box",
+                  "label": "Innenraum",
+                  "size": [
+                    "lichteWeite",
+                    "laenge + 2",
+                    "wandhoehe + 1"
+                  ],
+                  "center": [
+                    0,
+                    0,
+                    "bodenstaerke + (wandhoehe + 1) / 2"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "box",
+              "label": "Lasche links",
+              "size": [
+                "laschenAusladung + 0.01",
+                "laschenBreite",
+                "laschenDicke"
+              ],
+              "center": [
+                "-(laschenMitteX - 0.005)",
+                0,
+                "laschenDicke / 2"
+              ]
+            },
+            {
+              "type": "box",
+              "label": "Lasche rechts",
+              "size": [
+                "laschenAusladung + 0.01",
+                "laschenBreite",
+                "laschenDicke"
+              ],
+              "center": [
+                "laschenMitteX - 0.005",
+                0,
+                "laschenDicke / 2"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "translate",
+          "label": "Langloch links",
+          "offset": [
+            "-laschenMitteX",
+            0,
+            "laschenDicke / 2"
+          ],
+          "children": [
+            {
+              "type": "union",
+              "children": [
+                {
+                  "type": "box",
+                  "size": [
+                    "lochBreite",
+                    "langlochGerade",
+                    "laschenDicke + 2"
+                  ]
+                },
+                {
+                  "type": "cylinder",
+                  "diameter": "lochBreite",
+                  "height": "laschenDicke + 2",
+                  "center": [
+                    0,
+                    "-langlochGerade / 2",
+                    0
+                  ]
+                },
+                {
+                  "type": "cylinder",
+                  "diameter": "lochBreite",
+                  "height": "laschenDicke + 2",
+                  "center": [
+                    0,
+                    "langlochGerade / 2",
+                    0
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "translate",
+          "label": "Langloch rechts",
+          "offset": [
+            "laschenMitteX",
+            0,
+            "laschenDicke / 2"
+          ],
+          "children": [
+            {
+              "type": "union",
+              "children": [
+                {
+                  "type": "box",
+                  "size": [
+                    "lochBreite",
+                    "langlochGerade",
+                    "laschenDicke + 2"
+                  ]
+                },
+                {
+                  "type": "cylinder",
+                  "diameter": "lochBreite",
+                  "height": "laschenDicke + 2",
+                  "center": [
+                    0,
+                    "-langlochGerade / 2",
+                    0
+                  ]
+                },
+                {
+                  "type": "cylinder",
+                  "diameter": "lochBreite",
+                  "height": "laschenDicke + 2",
+                  "center": [
+                    0,
+                    "langlochGerade / 2",
+                    0
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
