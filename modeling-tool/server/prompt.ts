@@ -50,6 +50,7 @@ Knoten (nur diese Typen, keine weiteren Felder):
     kind: "durchgang" (Durchgangsloch), "kernloch" (Schraube direkt in Kunststoff), "senkkopf" (90°-Senkung),
           "zylinderkopf" (Senkbohrung für Innensechskant-Kopf), "mutter" (Sechskant-Muttertasche + Durchgang),
           "einschmelz" (Bohrung für Gewinde-Einschmelzmutter)
+    optional "diameter":d  eigener Schaftdurchmesser statt Normwert (nur wenn der Nutzer ein Maß nennt; Kopf/Mutter bleiben Norm)
     center: Mittelpunkt auf der Oberfläche, an der Kopf/Mutter/Öffnung liegt. direction: Richtung, in die diese
     Öffnung zeigt (z | -z | x | -x | y | -y, Standard z = Öffnung oben). Die Bohrung geht depth mm in die Gegenrichtung.
     Durchmesser, Kopf- und Mutternmaße inkl. Druckzugabe kommen aus einer Normtabelle; du gibst sie NICHT selbst an.

@@ -4,7 +4,7 @@
  */
 import jscad from '@jscad/modeling';
 import { ExprError, evalValue, type Expr, type Value } from './expr';
-import { HOLE_TABLE, NUT_PLAY } from './holes';
+import { HOLE_TABLE, NUT_PLAY, holeDefaultDiameter } from './holes';
 import { derivedOrder, type GeoNode, type ModelDoc, type Vec3 } from './model';
 
 const { primitives, transforms, booleans, measurements, geometries, hulls, extrusions } = jscad;
@@ -186,30 +186,36 @@ export function evaluateModel(doc: ModelDoc, values: Record<string, number>, mes
         // Aufgebaut entlang +z: Oberfläche bei z = 0, Bohrung geht nach unten bis z = -depth
         const shaft = (d: number, from: number, to: number) => primitives.cylinder({ radius: d / 2, height: to - from, center: [0, 0, (from + to) / 2], segments: seg(d) });
         const parts: Geom3[] = [];
+        // Optionaler eigener Bohrungsdurchmesser ersetzt den Normwert des Schafts (Kopf/Mutter bleiben Norm)
+        const own = n.diameter !== undefined ? num(n.diameter, `${name(n, w)} (Durchmesser)`) : undefined;
+        if (own !== undefined && !(own > 0)) throw new GeoError(`${name(n, w)}: Durchmesser muss größer als 0 sein`);
+        const dia = own ?? holeDefaultDiameter(n.standard, n.kind);
+        const head = n.kind === 'senkkopf' ? spec.csHead : n.kind === 'zylinderkopf' ? spec.cbHead : n.kind === 'mutter' ? (spec.nutFlats + NUT_PLAY) : Infinity;
+        if (dia >= head) throw new GeoError(`${name(n, w)}: Durchmesser ${fmt(dia)} mm ist nicht kleiner als ${n.kind === 'mutter' ? 'die Muttertasche' : 'der Schraubenkopf'} (${fmt(head)} mm)`);
         switch (n.kind) {
-          case 'durchgang': parts.push(shaft(spec.clearance, -depth, over)); break;
-          case 'kernloch': parts.push(shaft(spec.tap, -depth, over)); break;
+          case 'durchgang': parts.push(shaft(dia, -depth, over)); break;
+          case 'kernloch': parts.push(shaft(dia, -depth, over)); break;
           case 'einschmelz':
             if (depth < spec.insertL) warnings.push(`${name(n, w)}: Tiefe ${fmt(depth)} mm ist kürzer als die Einschmelzmutter ${n.standard} (${spec.insertL} mm)`);
-            parts.push(shaft(spec.insertD, -depth, over));
+            parts.push(shaft(dia, -depth, over));
             break;
           case 'senkkopf': {
-            const hHead = (spec.csHead - spec.clearance) / 2; // 90° Senkung
+            const hHead = (spec.csHead - dia) / 2; // 90° Senkung
             if (depth <= hHead) throw new GeoError(`${name(n, w)}: Tiefe ${fmt(depth)} mm reicht nicht für die Senkung (mind. ${fmt(hHead)} mm)`);
-            parts.push(shaft(spec.clearance, -depth, over));
-            parts.push(primitives.cylinderElliptic({ height: hHead, startRadius: [spec.clearance / 2, spec.clearance / 2], endRadius: [spec.csHead / 2, spec.csHead / 2], center: [0, 0, -hHead / 2], segments: seg(spec.csHead) }));
+            parts.push(shaft(dia, -depth, over));
+            parts.push(primitives.cylinderElliptic({ height: hHead, startRadius: [dia / 2, dia / 2], endRadius: [spec.csHead / 2, spec.csHead / 2], center: [0, 0, -hHead / 2], segments: seg(spec.csHead) }));
             parts.push(shaft(spec.csHead, -0.001, over));
             break;
           }
           case 'zylinderkopf':
             if (depth <= spec.cbDepth) throw new GeoError(`${name(n, w)}: Tiefe ${fmt(depth)} mm reicht nicht für den Schraubenkopf (mind. ${fmt(spec.cbDepth)} mm)`);
-            parts.push(shaft(spec.clearance, -depth, over), shaft(spec.cbHead, -spec.cbDepth, over));
+            parts.push(shaft(dia, -depth, over), shaft(spec.cbHead, -spec.cbDepth, over));
             break;
           case 'mutter': {
             const nh = spec.nutHeight + NUT_PLAY;
             if (depth <= nh) throw new GeoError(`${name(n, w)}: Tiefe ${fmt(depth)} mm reicht nicht für die Muttertasche (mind. ${fmt(nh)} mm)`);
             const r = (spec.nutFlats + NUT_PLAY) / Math.sqrt(3); // Umkreis des Sechskants
-            parts.push(shaft(spec.clearance, -depth, over));
+            parts.push(shaft(dia, -depth, over));
             parts.push(transforms.rotateZ(Math.PI / 6, primitives.cylinder({ radius: r, height: nh + over, center: [0, 0, (over - nh) / 2], segments: 6 })));
             break;
           }

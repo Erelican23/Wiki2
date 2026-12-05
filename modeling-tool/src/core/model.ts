@@ -50,7 +50,7 @@ export type GeoNode =
   | { type: 'cylinder'; diameter: Value; height: Value; center?: Vec3; axis?: 'x' | 'y' | 'z'; segments?: number; diameterTop?: Value; chamfer?: Value; rounding?: Value; label?: string }
   | { type: 'hull'; children: GeoNode[]; label?: string }
   | { type: 'mesh'; ref: string; scale?: Value; rotate?: Vec3; label?: string }
-  | { type: 'hole'; standard: HoleStandard; kind: HoleKind; depth: Value; center?: Vec3; direction?: HoleDirection; label?: string }
+  | { type: 'hole'; standard: HoleStandard; kind: HoleKind; depth: Value; center?: Vec3; direction?: HoleDirection; diameter?: Value; label?: string }
   | { type: 'translate'; offset: Vec3; children: GeoNode[]; label?: string }
   | { type: 'rotate'; angles: Vec3; children: GeoNode[]; label?: string }
   | { type: 'union'; children: GeoNode[]; label?: string }
@@ -86,7 +86,7 @@ const NODE_KEYS: Record<string, string[]> = {
   cylinder: ['type', 'diameter', 'height', 'center', 'axis', 'segments', 'diameterTop', 'chamfer', 'rounding', 'label'],
   hull: ['type', 'children', 'label'],
   mesh: ['type', 'ref', 'scale', 'rotate', 'label'],
-  hole: ['type', 'standard', 'kind', 'depth', 'center', 'direction', 'label'],
+  hole: ['type', 'standard', 'kind', 'depth', 'center', 'direction', 'diameter', 'label'],
   translate: ['type', 'offset', 'children', 'label'],
   rotate: ['type', 'angles', 'children', 'label'],
   union: ['type', 'children', 'label'],
@@ -201,6 +201,7 @@ export function validateModelDoc(doc: unknown, opts: { meshRefs?: string[] } = {
         if (!HOLE_KINDS.includes(n.kind as HoleKind)) errs.push(`${w}.kind muss eines von ${HOLE_KINDS.join(', ')} sein`);
         if (n.direction !== undefined && !HOLE_DIRECTIONS.includes(n.direction as HoleDirection)) errs.push(`${w}.direction muss eines von ${HOLE_DIRECTIONS.join(', ')} sein`);
         checkExpr(n.depth, `${w}.depth`, known);
+        if (n.diameter !== undefined) checkExpr(n.diameter, `${w}.diameter`, known);
         break;
       case 'cylinder':
         checkExpr(n.diameter, `${w}.diameter`, known);

@@ -287,6 +287,32 @@ describe('Drag & Drop von Elementen', async () => {
     expect(vol(r)).toBeLessThan(vol(r0));
     expect(JSON.stringify(res.model.geometry)).toMatch(/"direction":"x"/);
   });
+  it('U-Halter: Bohrung auf dem Boden, dessen Größe von einem abgeleiteten Maß abhängt', () => {
+    const u = tpl.find((t) => t.id === 'u-halter')!.model;
+    const uv = defaultValues(u);
+    const ur = ok(evaluateModel(u, uv));
+    const top = ur.bbox.min[2] + uv[Object.keys(uv).find((k) => /boden/i.test(k))!];
+    const res = placeElement(u, uv, ur.scope, { point: [0.2, 0.3, top], normal: [0, 0, 1], thickness: top - ur.bbox.min[2] }, { kind: 'hole', holeKind: 'durchgang' }, 'M3');
+    if ('error' in res) throw new Error(res.error);
+    expect(JSON.stringify(res.model.parameters)).not.toMatch(/lichteWeite/);
+    const r = ok(evaluateModel(res.model, res.values));
+    expect(r.bodies).toBe(1);
+    expect(vol(r)).toBeLessThan(vol(ur) - 1);
+    // Grenzen wandern mit dem Spiel mit
+    const wide = ok(evaluateModel(res.model, { ...res.values, [Object.keys(uv).find((k) => /spiel/i.test(k))!]: 3 }));
+    expect(wide.bodies).toBe(1);
+  });
+  it('eigener Bohrungsdurchmesser beim Einfügen und danach als Parameter', () => {
+    const res = placeElement(plate, v0, r0.scope, { point: [0, 0, 5], normal: [0, 0, 1], thickness: 5 }, { kind: 'hole', holeKind: 'durchgang', diameter: 4 }, 'M3');
+    if ('error' in res) throw new Error(res.error);
+    const dId = res.newIds.find((i) => i.endsWith('D'))!;
+    expect(res.values[dId]).toBe(4);
+    const a = ok(evaluateModel(res.model, res.values));
+    const b = ok(evaluateModel(res.model, { ...res.values, [dId]: 6 }));
+    near(vol(a) - vol(b), Math.PI * (9 - 4) * 5, 3);
+    const bad = placeElement(plate, v0, r0.scope, { point: [0, 0, 5], normal: [0, 0, 1], thickness: 5 }, { kind: 'hole', holeKind: 'senkkopf', diameter: 7 }, 'M3');
+    expect('error' in bad && bad.error).toMatch(/Bohrungsdurchmesser/);
+  });
   it('schräge Flächen und Flächen ohne Grundkörper werden abgelehnt', () => {
     expect('error' in placeElement(plate, v0, r0.scope, { point: [0, 0, 5], normal: [0, 0.6, 0.8] }, { kind: 'rundloch' })).toBe(true);
     expect('error' in placeElement(plate, v0, r0.scope, { point: [0, 0, 7], normal: [0, 0, 1] }, { kind: 'rundloch' })).toBe(true);
