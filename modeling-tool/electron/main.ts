@@ -4,6 +4,10 @@
  */
 import { app, BrowserWindow, dialog, shell } from 'electron';
 import { join } from 'node:path';
+import { migrateLegacyData } from './migrate';
+
+// Bis 0.6.x hieß die App „Druckteil-Konstrukteur“; deren Daten einmalig übernehmen.
+migrateLegacyData(join(app.getPath('appData'), 'Druckteil-Konstrukteur'), app.getPath('userData'));
 
 // Einstellungen (z. B. CLI-Pfad) im Benutzerordner der App ablegen
 process.env.DRUCKTEIL_SETTINGS ??= join(app.getPath('userData'), 'settings.json');
@@ -23,13 +27,13 @@ if (!app.requestSingleInstanceLock()) {
       registerIpc();
       port = await startServer(0, join(app.getAppPath(), 'dist'));
     } catch (e) {
-      dialog.showErrorBox('Druckteil-Konstrukteur', `Der lokale Dienst konnte nicht starten:\n${(e as Error).message}`);
+      dialog.showErrorBox('MorphSmith', `Der lokale Dienst konnte nicht starten:\n${(e as Error).message}`);
       app.quit();
       return;
     }
     win = new BrowserWindow({
       width: 1440, height: 900, minWidth: 1000, minHeight: 640,
-      title: 'Druckteil-Konstrukteur',
+      title: 'MorphSmith',
       backgroundColor: '#eceef0',
       autoHideMenuBar: true,
       show: false,

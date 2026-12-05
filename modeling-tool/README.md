@@ -1,6 +1,8 @@
-# Druckteil-Konstrukteur
+# MorphSmith
 
-Lokale Web-App: funktionale 3D-Druckteile (Halterungen, Winkel, Abstandshalter, kleine Gehäuse) per deutschem Prompt entwerfen,
+*Describe it. Shape it. Print it.*
+
+MorphSmith (bis Version 0.6 „Druckteil-Konstrukteur“) ist eine lokale Desktop- und Web-App: funktionale 3D-Druckteile (Halterungen, Winkel, Abstandshalter, kleine Gehäuse) per deutschem Prompt entwerfen,
 danach über Parameter bearbeiten und als STL exportieren. FreeCAD wird nicht benötigt.
 
 ## Voraussetzungen
@@ -33,7 +35,7 @@ Windows ohne `claude` im PATH (nur die in der Claude-Desktop-App mitgelieferte C
 
 ```bash
 npm install
-npm run dist       # erzeugt release/Druckteil-Konstrukteur-Setup-<version>.exe
+npm run dist       # erzeugt release/MorphSmith-Setup-<version>.exe
 ```
 
 Der Installer legt Startmenü- und Desktop-Verknüpfung an und braucht keine Administratorrechte. Er ist nicht signiert,
@@ -43,7 +45,12 @@ daher zeigt Windows SmartScreen beim ersten Start „Weitere Informationen → T
 In der Desktop-App läuft das Backend im Hauptprozess von Electron auf einem freien Port, nur auf 127.0.0.1 erreichbar.
 Die Claude-CLI wird automatisch gesucht, in dieser Reihenfolge: eigener Pfad aus den Einstellungen, `CLAUDE_CLI`, `PATH`,
 dann die neueste CLI der Claude-Desktop-App (`%APPDATA%\Claude\claude-code\<version>\…\claude.exe`). Die Einstellungen
-(Klick auf die CLI-Anzeige oben links) liegen in `%APPDATA%\Druckteil-Konstrukteur\settings.json`.
+(Klick auf die CLI-Anzeige oben links) liegen in `%APPDATA%\MorphSmith\settings.json`.
+
+Umstieg von „Druckteil-Konstrukteur“ (0.6.x): Die `appId` ist unverändert, daher erkennt der MorphSmith-Installer die
+alte Installation, deinstalliert sie und ersetzt die alten Verknüpfungen. Beim ersten Start übernimmt MorphSmith
+`settings.json`, `autosave.json` und `recent.json` aus `%APPDATA%\Druckteil-Konstrukteur` (nur wenn im neuen Ordner noch
+nichts liegt; der alte Ordner bleibt unberührt). Die Dateiformate `druckteil-modell`/`druckteil-projekt` bleiben gleich.
 Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
 
 ## Funktionen

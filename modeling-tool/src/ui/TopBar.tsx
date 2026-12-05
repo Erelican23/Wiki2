@@ -30,7 +30,7 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      {hasModel && <h1 className="sr-only">Druckteil-Konstrukteur: {title}</h1>}
+      {hasModel && <h1 className="sr-only">MorphSmith: {title}</h1>}
       <Menu.Root>
         <Menu.Trigger asChild>
           <button className="projmenu" type="button" data-testid="project-menu"><span className="mark" aria-hidden="true" />Projekt<Icon name="chev" size={12} className="rot90" /></button>

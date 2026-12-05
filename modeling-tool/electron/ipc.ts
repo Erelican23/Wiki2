@@ -26,7 +26,7 @@ export function registerIpc() {
     return target;
   });
   ipcMain.handle('openProject', async () => {
-    const r = await dialog.showOpenDialog(win(), { filters: [{ name: 'Druckteil-Projekt', extensions: ['json'] }], properties: ['openFile'] });
+    const r = await dialog.showOpenDialog(win(), { filters: [{ name: 'MorphSmith-Projekt', extensions: ['json'] }], properties: ['openFile'] });
     if (r.canceled || !r.filePaths[0]) return null;
     addRecent(r.filePaths[0]);
     return { path: r.filePaths[0], text: readFileSync(r.filePaths[0], 'utf8') };
@@ -48,7 +48,7 @@ export function registerIpc() {
     return r.canceled ? null : r.filePaths[0] ?? null;
   });
   ipcMain.handle('tempWrite', (_e, name: string, data: ArrayBuffer) => {
-    const dir = join(app.getPath('temp'), 'druckteil-konstrukteur');
+    const dir = join(app.getPath('temp'), 'morphsmith');
     mkdirSync(dir, { recursive: true });
     const p = join(dir, basename(name));
     writeFileSync(p, Buffer.from(data));

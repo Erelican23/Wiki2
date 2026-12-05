@@ -136,6 +136,7 @@ export function StartScreen() {
   return (
     <div className="start" data-testid="start">
       <div className="start-in">
+        <p className="brand" aria-hidden="true">MorphSmith</p>
         <h1>Was soll gedruckt werden?</h1>
         <p className="lead">Bauteil mit den wichtigen Maßen beschreiben. Fehlende Maße fragt Claude nach oder schlägt sie vor.</p>
         {question && qEntry?.questions && <div className="start-q"><b>Claude fragt nach</b><QuestionCard questions={qEntry.questions} hints={qEntry.hints} active={!busy} /></div>}
