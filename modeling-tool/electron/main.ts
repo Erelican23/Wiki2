@@ -7,7 +7,10 @@ import { join } from 'node:path';
 import { migrateLegacyData } from './migrate';
 
 // Bis 0.6.x hieß die App „Druckteil-Konstrukteur“; deren Daten einmalig übernehmen.
-migrateLegacyData(join(app.getPath('appData'), 'Druckteil-Konstrukteur'), app.getPath('userData'));
+// Nur im Standard-Benutzerordner: Mit --user-data-dir (Tests, Zweitprofile) bleibt das Profil leer.
+if (app.getPath('userData') === join(app.getPath('appData'), app.getName())) {
+  migrateLegacyData(join(app.getPath('appData'), 'Druckteil-Konstrukteur'), app.getPath('userData'));
+}
 
 // Einstellungen (z. B. CLI-Pfad) im Benutzerordner der App ablegen
 process.env.DRUCKTEIL_SETTINGS ??= join(app.getPath('userData'), 'settings.json');

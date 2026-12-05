@@ -359,6 +359,28 @@ describe('Drag & Drop von Elementen', async () => {
     near(r.bbox.size[2], 120);
     expect(upgradeImportScale(up.doc, up.values, { import1: [1, 1, 1] })).toBeNull();
   });
+  it('Umwandlung alter Prozent-Projekte schreibt auch Grenzen, abgeleitete Werte und Bedingungen von Bohrungen um', () => {
+    const box = triangulate((evaluateModel({ format: 'druckteil-modell', version: 1, name: 'B', parameters: [], geometry: { type: 'box', size: [40, 30, 80] } } as unknown as ModelDoc, {}) as EvalSuccess).geom);
+    const mesh = finishMesh(box, 'Teil', 'stl');
+    const old = {
+      format: 'druckteil-modell', version: 1, name: 'Object_1',
+      parameters: [
+        { id: 'skalierung', label: 'Skalierung', unit: '%', value: 100, source: 'angegeben' },
+        { id: 'bohrungD', label: 'Bohrungsdurchmesser', unit: 'mm', value: 10, min: 1, max: '30 * skalierung / 100', source: 'angegeben' },
+        { id: 'bohrungT', label: 'Tiefe', unit: 'mm', value: 5, min: 0.5, source: 'angegeben' },
+      ],
+      derived: [{ id: 'rand', expr: '(30 * skalierung / 100 - bohrungD) / 2' }],
+      constraints: [{ expr: '80 * skalierung / 100 - bohrungT', min: 0, message: 'Bohrung tiefer als das Teil' }],
+      geometry: { type: 'subtract', children: [{ type: 'mesh', ref: 'import1', scale: 'skalierung / 100' }, { type: 'cylinder', diameter: 'bohrungD', height: 'bohrungT' }] },
+    } as unknown as ModelDoc;
+    const up = upgradeImportScale(old, { skalierung: 120, bohrungD: 34, bohrungT: 5 }, { import1: mesh.info.size as [number, number, number] })!;
+    expect(JSON.stringify(up.doc)).not.toMatch(/\bskalierung\b/);
+    expect(validateModelDoc(up.doc, { meshRefs: ['import1'] })).toEqual([]);
+    const r = ok(evaluateModel(up.doc, up.values, { import1: { triangles: mesh.triangles } }));
+    near(r.bbox.size[2], 96);
+    // Grenze wächst mit: bei 120 % sind 36 mm erlaubt, bei 100 % nur 30
+    expect(evaluateModel(up.doc, { ...up.values, groesseX: 40, groesseY: 30, groesseZ: 80 }, { import1: { triangles: mesh.triangles } }).ok).toBe(false);
+  });
 });
 
 describe('Import von STL, OBJ und STEP', async () => {

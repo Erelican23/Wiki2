@@ -239,6 +239,7 @@ export async function loadProjectText(path: string, text: string, opts: { quiet?
   catch (e) { notify(`„${baseName(path)}“: eingebettetes Netz ist beschädigt.`, 'error', { details: [(e as Error).message] }); return false; }
   let history = p.project.history ?? H.pushState(H.emptyHistory(), { kind: 'open', title: `Geöffnet: ${baseName(path)}`, snap: { model: p.project.model, values: p.project.values, locked: p.project.locked } });
   // Ältere Importe mit Prozent-Skalierung auf Zielmaße in mm umstellen
+  const original = history;
   const sizes = Object.fromEntries(Object.entries(assets).map(([k, m]) => [k, m.info.size])) as Record<string, [number, number, number]>;
   if (Object.keys(sizes).length) {
     history = { ...history, entries: history.entries.map((e) => {
@@ -247,8 +248,10 @@ export async function loadProjectText(path: string, text: string, opts: { quiet?
       return u ? { ...e, snap: { ...e.snap, model: u.doc, values: u.values, locked: e.snap.locked.filter((id) => id !== 'skalierung') } } : e;
     }) };
   }
-  const snap = H.current(history) ?? { model: p.project.model, values: p.project.values, locked: p.project.locked };
-  const errs = await show(snap, { fit: true, assets });
+  const fallback = { model: p.project.model, values: p.project.values, locked: p.project.locked };
+  let errs = await show(H.current(history) ?? fallback, { fit: true, assets });
+  // Scheitert nur die Umstellung auf mm, das Projekt im alten Prozent-Format öffnen statt gar nicht
+  if (errs && history !== original && !(await show(H.current(original) ?? fallback, { fit: true, assets }))) { history = original; errs = null; }
   if (errs) { notify(`„${baseName(path)}“ enthält eine Geometrie, die sich nicht berechnen lässt.`, 'error', { details: errs }); return false; }
   if (!opts.quiet) startFresh(p.project.title || p.project.model.name);
   set({ history, assets, title: p.project.title || p.project.model.name, projectPath: isDesktop && !opts.quiet ? path : null, saveState: opts.quiet ? 'ungesichert' : 'gesichert', question: null });
