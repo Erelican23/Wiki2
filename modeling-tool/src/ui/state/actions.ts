@@ -401,7 +401,7 @@ export async function importFile(f: File) {
     const name = f.name.replace(/\.[^.]+$/, '');
     if (format === '3mf') {
       const r = await parse3mf(buf);
-      const warnings = (r as { warnings?: string[] }).warnings ?? [];
+      const warnings = r.warnings ?? [];
       if (r.objects.length > 1) { set({ pick3mf: { file: f.name, objects: r.objects, skipped: r.skipped, warnings } }); return; }
       await finishImport(r.objects[0].triangles, f.name, r.objects[0].name || name, format, r.skipped, warnings);
       return;

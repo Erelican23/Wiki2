@@ -80,7 +80,7 @@ Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippe
   (Hüllbox, Dreiecke), nicht das Netz. Das Netz wird in der Projektdatei eingebettet. Modelle mit Netz rechnen in einem Web Worker
   mit 30 s Zeitlimit; bei Überschreitung bleibt der letzte gültige Stand stehen.
   3MF: auch komprimierte Projekte aus Bambu Studio, OrcaSlicer und PrusaSlicer; Komponenten (auch in Unterdateien) und
-  Transformationen werden angewandt, Modifier-, Negativ- und Stützvolumen ignoriert, die Einheit beachtet. Bei mehreren
+  Transformationen werden angewandt, Negativvolumen (Minuskörper) abgezogen, Modifier- und Stützvolumen ignoriert, die Einheit beachtet; ist im Slicer der Vasenmodus aktiv, weist der Import darauf hin (der Hohlraum steckt dann nicht in der Form). Bei mehreren
   Objekten wählst du eines oder übernimmst alle zusammen.
 - **Vorlagen:** 8 sofort bearbeitbare Bauteile ohne Wartezeit (Startansicht oder Projektmenü).
 - **Dateien:** Projektformat v2 mit Verlauf (v1 wird weiter gelesen), automatische Sicherung, Export **STL** und **3MF** (mm),

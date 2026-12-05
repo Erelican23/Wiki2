@@ -449,6 +449,55 @@ describe('3MF-Import', async () => {
     expect(r.objects[0].size).toEqual([10, 10, 10]);
     expect(r.skipped.join()).toMatch(/Mod \(Modifier\).*support|support.*Mod/);
   });
+
+  /** Würfel mit Kantenlänge s ab Punkt o, Eckpunkt-Index ab base (für mehrere Körper in einem Netz). */
+  const cubeAt = (s: number, o: number[], base = 0) => ({
+    v: [[0,0,0],[s,0,0],[s,s,0],[0,s,0],[0,0,s],[s,0,s],[s,s,s],[0,s,s]].map(([x,y,z]) => `<vertex x="${x + o[0]}" y="${y + o[1]}" z="${z + o[2]}"/>`).join(''),
+    t: [[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]].map(([a,b,c]) => `<triangle v1="${a + base}" v2="${b + base}" v3="${c + base}"/>`).join(''),
+  });
+  const volume = (t: Float32Array) => { let v = 0; for (let i = 0; i < t.length; i += 9) v += (t[i] * (t[i + 4] * t[i + 8] - t[i + 7] * t[i + 5]) - t[i + 3] * (t[i + 1] * t[i + 8] - t[i + 7] * t[i + 2]) + t[i + 6] * (t[i + 1] * t[i + 5] - t[i + 4] * t[i + 2])) / 6; return v; };
+  const bambuNeg = (negOffset: number[], projectSettings?: string, objectMeta = '') => {
+    const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"><resources>
+      <object id="3" type="model"><components><component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/><component p:path="/3D/Objects/object_1.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 ${negOffset.join(' ')}"/></components></object>
+      </resources><build><item objectid="3" transform="1 0 0 0 1 0 0 0 1 0 0 0" printable="1"/></build></model>`;
+    const a = cubeAt(10, [0, 0, 0]), b = cubeAt(4, [0, 0, 0]);
+    const sub = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices>${a.v}</vertices><triangles>${a.t}</triangles></mesh></object><object id="2" type="model"><mesh><vertices>${b.v}</vertices><triangles>${b.t}</triangles></mesh></object></resources><build/></model>`;
+    const cfg = `<?xml version="1.0"?><config><object id="3"><metadata key="name" value="Box"/>${objectMeta}<part id="1" subtype="normal_part"><metadata key="name" value="Körper"/></part><part id="2" subtype="negative_part"><metadata key="name" value="Loch"/></part></object></config>`;
+    const files = [{ name: '_rels/.rels', text: rels }, { name: '3D/3dmodel.model', text: main }, { name: '3D/Objects/object_1.model', text: sub }, { name: 'Metadata/model_settings.config', text: cfg }];
+    if (projectSettings) files.push({ name: 'Metadata/project_settings.config', text: projectSettings });
+    return parse3mf(zipDeflate(files));
+  };
+  it('Bambu/Orca: Negativteil im Inneren wird abgezogen (Hohlraum), nicht übersprungen', async () => {
+    const r = await bambuNeg([3, 3, 3]);
+    expect(r.objects).toHaveLength(1);
+    expect(r.objects[0].size.map((x) => Math.round(x * 1000) / 1000)).toEqual([10, 10, 10]);
+    expect(volume(r.objects[0].triangles)).toBeCloseTo(1000 - 64, 3);
+    expect(r.skipped).toEqual([]);
+    expect(r.warnings.join()).toMatch(/Negativvolumen abgezogen \(„Loch“\)/);
+    expect(r.warnings.join()).not.toMatch(/Vasenmodus/);
+  });
+  it('Bambu/Orca: Negativteil an der Kante schneidet eine Ecke weg', async () => {
+    const r = await bambuNeg([8, 8, 8]);
+    expect(volume(r.objects[0].triangles)).toBeCloseTo(1000 - 8, 3);
+  });
+  it('Bambu/Orca: Vasenmodus aus project_settings oder pro Objekt erzeugt einen Hinweis', async () => {
+    const on = await bambuNeg([3, 3, 3], '{\n    "sparse_infill_density": "0%",\n    "spiral_mode": "1",\n    "wall_loops": "1"\n}');
+    expect(on.warnings.join()).toMatch(/Vasenmodus/);
+    const off = await bambuNeg([3, 3, 3], '{ "spiral_mode": "0" }');
+    expect(off.warnings.join()).not.toMatch(/Vasenmodus/);
+    const perObject = await bambuNeg([3, 3, 3], '{ "spiral_mode": "0" }', '<metadata key="spiral_mode" value="1"/>');
+    expect(perObject.warnings.join()).toMatch(/Vasenmodus/);
+  });
+  it('PrusaSlicer: NegativeVolume als Dreiecksbereich wird abgezogen, Vasenmodus erkannt', async () => {
+    const a = cubeAt(10, [0, 0, 0]), b = cubeAt(4, [3, 3, 3], 8);
+    const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices>${a.v}${b.v}</vertices><triangles>${a.t}${b.t}</triangles></mesh></object></resources><build><item objectid="1"/></build></model>`;
+    const cfg = `<?xml version="1.0"?><config><object id="1" instances_count="1"><volume firstid="0" lastid="11"><metadata type="volume" key="name" value="Teil"/><metadata type="volume" key="volume_type" value="ModelPart"/></volume><volume firstid="12" lastid="23"><metadata type="volume" key="name" value="Aussparung"/><metadata type="volume" key="volume_type" value="NegativeVolume"/></volume></object></config>`;
+    const r = await parse3mf(zipDeflate([{ name: '3D/3dmodel.model', text: main }, { name: 'Metadata/Slic3r_PE_model.config', text: cfg }, { name: 'Metadata/Slic3r_PE.config', text: '; generated by PrusaSlicer\n; spiral_vase = 1\n' }]));
+    expect(volume(r.objects[0].triangles)).toBeCloseTo(1000 - 64, 3);
+    expect(r.skipped).toEqual([]);
+    expect(r.warnings.join()).toMatch(/„Aussparung“/);
+    expect(r.warnings.join()).toMatch(/Vasenmodus/);
+  });
 });
 
 describe('Verlauf und Projektformat v2', async () => {
