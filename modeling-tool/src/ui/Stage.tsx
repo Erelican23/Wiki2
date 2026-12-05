@@ -145,7 +145,7 @@ function PalItem({ id, on, onPick }: { id: string; on: boolean; onPick: (id: str
       onDragStart={(e) => { e.dataTransfer.setData(DRAG_MIME, it.id); e.dataTransfer.effectAllowed = 'copy'; onPick(it.id); }}
       onClick={() => onPick(it.id)}>
       <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">{G[it.icon]}</svg>
-      <span>{it.label}</span>
+      <span>{it.label.replace(/(\p{L}{5,})(bohrung|mutter|tasche)/u, '$1\u00ad$2')}</span>
     </button>
   );
 }
