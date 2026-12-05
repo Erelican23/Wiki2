@@ -375,6 +375,17 @@ if (logDir) {
   await page.screenshot({ path: join(out, '12b-import-step.png') });
 }
 
+// 13) Einstellungen: sofortige Auswahl wird vom Nachladen nicht überschrieben
+await page.getByTestId('project-menu').click();
+await page.getByTestId('menu-settings').click();
+await page.getByTestId('settings-dialog').getByRole('radio', { name: 'Dunkel' }).click();
+await page.waitForTimeout(1500);
+check('Einstellungen: Auswahl bleibt nach dem Nachladen erhalten', (await page.getByTestId('settings-dialog').getByRole('radio', { name: 'Dunkel' }).getAttribute('aria-checked')) === 'true');
+check('Einstellungen: kein „nicht erreichbar“ bei laufendem Dienst', !(await page.getByTestId('settings-dialog').innerText()).includes('nicht erreichbar'));
+await page.keyboard.press('Escape');
+await page.waitForTimeout(200);
+check('Abbrechen nimmt die Vorschau des Farbschemas zurück', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light');
+
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));
 await browser.close();
 const failed = results.filter((r) => !r.ok);

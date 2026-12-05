@@ -1,13 +1,13 @@
 /** Dialoge (Radix: Esc, Fokusfalle, Beschriftung) und die Meldungsleiste. */
 import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatGermanNumber, parseGermanNumber } from '../core/expr';
 import { getSettings, type AppSettings } from './api';
 import { Icon } from './icons';
 import { desktop, isDesktop } from './platform';
 import { TEMPLATES, useTemplateThumbs } from './PromptStrip';
 import * as A from './state/actions';
-import { set, useApp, type CliStatus } from './state/store';
+import { get, set, useApp, type CliStatus } from './state/store';
 import { IconButton } from './ui';
 
 const fmt = (n: number, d = 1) => formatGermanNumber(n, d);
@@ -88,30 +88,35 @@ const DEF_TOL = { fit: 0.2, loose: 0.4, screw: 0.3, nozzle: 0.4 };
 type TolKey = keyof typeof DEF_TOL;
 
 function SettingsDialog({ onClose }: { onClose: () => void }) {
-  const [s, setS] = useState<AppSettings>({});
-  const [tol, setTol] = useState<Record<TolKey, string>>({ fit: '', loose: '', screw: '', nozzle: '' });
-  const [useTol, setUseTol] = useState(false);
-  const [status, setStatus] = useState<CliStatus | null>(null);
+  // Sofort mit den bekannten Werten aus dem Store füllen; der Abruf danach überschreibt nichts, was schon geändert wurde
+  const known = get().settings;
+  const tolOf = (t: NonNullable<AppSettings['tolerances']> | null | undefined) => { const x = t ?? DEF_TOL; return { fit: fmt(x.fit, 2), loose: fmt(x.loose, 2), screw: fmt(x.screw, 2), nozzle: fmt(x.nozzle, 2) }; };
+  const [s, setS] = useState<AppSettings>(known);
+  const [tol, setTol] = useState<Record<TolKey, string>>(() => tolOf(known.tolerances));
+  const [useTol, setUseTol] = useState(!!known.tolerances);
+  const cliKnown = get().cli;
+  const [status, setStatus] = useState<CliStatus | null | 'loading'>(cliKnown === undefined ? 'loading' : cliKnown);
   const [busy, setBusy] = useState(false);
   const [slicerMsg, setSlicerMsg] = useState<string | null>(null);
-  const load = async () => {
-    const [cfg, st] = await Promise.all([getSettings(), fetch('/api/status').then((r) => r.json()).catch(() => null)]);
-    setS(cfg.settings); setStatus(st);
-    const t = cfg.settings.tolerances ?? DEF_TOL;
-    setUseTol(!!cfg.settings.tolerances);
-    setTol({ fit: fmt(t.fit, 2), loose: fmt(t.loose, 2), screw: fmt(t.screw, 2), nozzle: fmt(t.nozzle, 2) });
-  };
-  useEffect(() => { void load(); }, []);
+  const touched = useRef(false);
+  const loadStatus = async () => { setStatus(await fetch('/api/status').then((r) => (r.ok ? r.json() : null)).catch(() => null)); };
+  useEffect(() => {
+    void loadStatus();
+    void getSettings().then((cfg) => {
+      if (touched.current) return;
+      setS(cfg.settings); setUseTol(!!cfg.settings.tolerances); setTol(tolOf(cfg.settings.tolerances));
+    }).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const tolValues = Object.fromEntries(Object.entries(tol).map(([k, v]) => [k, parseGermanNumber(v)])) as Record<TolKey, number>;
   const tolOk = Object.values(tolValues).every((v) => Number.isFinite(v) && v >= 0 && v < 10);
   const save = async (patch: AppSettings = {}) => {
     setBusy(true);
-    try { await A.saveSettings({ ...s, tolerances: useTol && tolOk ? tolValues : null, ...patch }); await load(); } finally { setBusy(false); }
+    try { const next = { ...s, tolerances: useTol && tolOk ? tolValues : null, ...patch }; setS(next); await A.saveSettings(next); } finally { setBusy(false); }
   };
   const field = (k: TolKey, label: string) => (
-    <label className="tolf"><span>{label}</span><span className="num"><input value={tol[k]} disabled={!useTol} onChange={(e) => setTol({ ...tol, [k]: e.target.value })} inputMode="decimal" /><span className="unit">mm</span></span></label>
+    <label className="tolf"><span>{label}</span><span className="num"><input value={tol[k]} disabled={!useTol} onChange={(e) => { touched.current = true; setTol({ ...tol, [k]: e.target.value }); }} inputMode="decimal" /><span className="unit">mm</span></span></label>
   );
-  const ok = !!status?.version && status.loggedIn !== false;
+  const ok = typeof status === 'object' && !!status?.version && status.loggedIn !== false;
   const cancel = () => { A.applyTheme(); onClose(); };
   return (
     <Shell open onClose={cancel} title="Einstellungen" testid="settings-dialog">
@@ -119,12 +124,12 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         <h3>Darstellung</h3>
         <div className="seg" role="radiogroup" aria-label="Farbschema">
           {([[null, 'Wie System'], ['hell', 'Hell'], ['dunkel', 'Dunkel']] as const).map(([v, l]) => (
-            <button key={l} type="button" role="radio" aria-checked={(s.theme ?? null) === v} className={(s.theme ?? null) === v ? 'on' : ''} onClick={() => { setS({ ...s, theme: v }); A.applyTheme({ ...s, theme: v }); }}>{l}</button>
+            <button key={l} type="button" role="radio" aria-checked={(s.theme ?? null) === v} className={(s.theme ?? null) === v ? 'on' : ''} onClick={() => { touched.current = true; setS({ ...s, theme: v }); A.applyTheme({ ...s, theme: v }); }}>{l}</button>
           ))}
         </div>
 
         <h3>Claude</h3>
-        {status === null ? <p className="hint">Lokaler Dienst nicht erreichbar.</p> : (
+        {status === 'loading' ? <p className="hint"><span className="spin" /> Prüfe Claude …</p> : status === null ? <p className="hint">Lokaler Dienst nicht erreichbar.</p> : (
           <div className={`callout ${ok ? 'ok' : 'warn'}`}>
             <Icon name={ok ? 'check' : 'warn'} size={14} />
             <div>
@@ -136,15 +141,15 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         )}
         <label className="lbl" htmlFor="set-cli">Eigener Pfad zur CLI <span className="small">leer = automatisch suchen</span></label>
         <div className="inrow">
-          <input id="set-cli" className="txt mono" value={s.cliPath ?? ''} onChange={(e) => setS({ ...s, cliPath: e.target.value })} placeholder="z. B. C:\Users\…\claude.exe" />
-          {isDesktop && <button type="button" className="btn" onClick={async () => { const p = await desktop!.pickFile({ filters: [{ name: 'Programm', extensions: ['exe', 'cmd', 'bat'] }] }); if (p) setS({ ...s, cliPath: p }); }}>Durchsuchen</button>}
-          <button type="button" className="btn" onClick={() => void save({ cliPath: null })} disabled={busy}>Automatisch</button>
+          <input id="set-cli" className="txt mono" value={s.cliPath ?? ''} onChange={(e) => { touched.current = true; setS({ ...s, cliPath: e.target.value }); }} placeholder="z. B. C:\Users\…\claude.exe" />
+          {isDesktop && <button type="button" className="btn" onClick={async () => { const p = await desktop!.pickFile({ filters: [{ name: 'Programm', extensions: ['exe', 'cmd', 'bat'] }] }); if (p) { touched.current = true; setS({ ...s, cliPath: p }); } }}>Durchsuchen</button>}
+          <button type="button" className="btn" onClick={async () => { touched.current = true; await save({ cliPath: null }); void loadStatus(); }} disabled={busy}>Automatisch</button>
         </div>
         <label className="lbl" htmlFor="set-model">Modell <span className="small">optional, z. B. „opus“ oder „sonnet“</span></label>
-        <input id="set-model" className="txt" value={s.model ?? ''} onChange={(e) => setS({ ...s, model: e.target.value })} />
+        <input id="set-model" className="txt" value={s.model ?? ''} onChange={(e) => { touched.current = true; setS({ ...s, model: e.target.value }); }} />
 
         <h3>Toleranzen</h3>
-        <label className="check-row"><input type="checkbox" checked={useTol} onChange={(e) => setUseTol(e.target.checked)} />Claude nutzt diese Werte, wenn ich kein Spiel angebe</label>
+        <label className="check-row"><input type="checkbox" checked={useTol} onChange={(e) => { touched.current = true; setUseTol(e.target.checked); }} />Claude nutzt diese Werte, wenn ich kein Spiel angebe</label>
         <div className="tolgrid">{field('fit', 'Passung pro Seite')}{field('loose', 'Lose Passung pro Seite')}{field('screw', 'Zugabe Schraubenloch')}{field('nozzle', 'Düsendurchmesser')}</div>
         {useTol && !tolOk && <p className="hint err" role="alert">Bitte Zahlen zwischen 0 und 10 eingeben.</p>}
         <p className="hint">Die Düse bestimmt auch die Warnschwelle für dünne Wände (2 × Düse).</p>
@@ -154,9 +159,9 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
             <h3>Slicer</h3>
             <label className="lbl" htmlFor="set-slicer">Programm für „An Slicer“ <span className="small">leer = Standardprogramm für .3mf</span></label>
             <div className="inrow">
-              <input id="set-slicer" className="txt mono" value={s.slicerPath ?? ''} onChange={(e) => setS({ ...s, slicerPath: e.target.value })} placeholder="z. B. C:\Program Files\Bambu Studio\bambu-studio.exe" />
-              <button type="button" className="btn" onClick={async () => { const p = await desktop!.detectSlicer(); if (p) { setS({ ...s, slicerPath: p }); setSlicerMsg(null); } else setSlicerMsg('Kein Slicer gefunden (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura).'); }}>Suchen</button>
-              <button type="button" className="btn" onClick={async () => { const p = await desktop!.pickFile({ filters: [{ name: 'Programm', extensions: ['exe'] }] }); if (p) setS({ ...s, slicerPath: p }); }}>Durchsuchen</button>
+              <input id="set-slicer" className="txt mono" value={s.slicerPath ?? ''} onChange={(e) => { touched.current = true; setS({ ...s, slicerPath: e.target.value }); }} placeholder="z. B. C:\Program Files\Bambu Studio\bambu-studio.exe" />
+              <button type="button" className="btn" onClick={async () => { const p = await desktop!.detectSlicer(); if (p) { touched.current = true; setS({ ...s, slicerPath: p }); setSlicerMsg(null); } else setSlicerMsg('Kein Slicer gefunden (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura).'); }}>Suchen</button>
+              <button type="button" className="btn" onClick={async () => { const p = await desktop!.pickFile({ filters: [{ name: 'Programm', extensions: ['exe'] }] }); if (p) { touched.current = true; setS({ ...s, slicerPath: p }); } }}>Durchsuchen</button>
             </div>
             {slicerMsg && <p className="hint">{slicerMsg}</p>}
           </>
