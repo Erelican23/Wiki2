@@ -43,7 +43,7 @@ Knoten (nur diese Typen, keine weiteren Felder):
     druckfreundlich) oder "all" (alle Kanten)
 - {"type":"cylinder","diameter":d,"height":h,"center":[x,y,z],"axis":"z"}   Zylinder entlang axis x|y|z (Standard z), zentriert auf center
     optional genau eins von: "diameterTop":d2 (Kegelstumpf), "chamfer":c (beide Stirnkanten gefast), "rounding":r
-- {"type":"mesh","ref":"import1","scale":s,"rotate":[ax,ay,az]}   importiertes Netz (nur wenn unten aufgeführt; nie neu erfinden)
+- {"type":"mesh","ref":"import1","size":[x,y,z],"rotate":[ax,ay,az]}   importiertes Netz (nur wenn unten aufgeführt; nie neu erfinden); size = Zielmaße in mm vor der Drehung (alternativ "scale":s als Faktor, nie beides)
 - {"type":"hull","children":[Knoten,...]}   konvexe Hülle (z. B. Langloch, abgerundete Platte, Übergänge)
 - {"type":"hole","standard":"M3","kind":"durchgang","depth":t,"center":[x,y,z],"direction":"z"}   Normbohrung (nur in subtract verwenden!)
     standard: M2 | M2.5 | M3 | M4 | M5 | M6 | M8

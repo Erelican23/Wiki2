@@ -5,6 +5,7 @@ import { defaultValues, validateModelDoc, validateResponse, withValues, type Mod
 import { evaluateModel, triangulate, type EvalSuccess } from '../src/core/geometry';
 import { stlBoundingBox, trianglesToStl } from '../src/core/stl';
 import { makeProject, parseProject } from '../src/core/project';
+import { finishMesh, importModel, meshSizeParams, upgradeImportScale } from '../src/core/importers';
 
 const load = (f: string): ModelDoc => {
   const r = validateResponse(JSON.parse(readFileSync(new URL(`./fixtures/${f}.json`, import.meta.url), 'utf8')));
@@ -334,6 +335,29 @@ describe('Drag & Drop von Elementen', async () => {
     const r2 = ok(evaluateModel(res.model, res.values, { import1: { triangles: cube } }));
     near(vol(r) - vol(r2), Math.PI * 2.75 * 2.75 * 20, 8);
     expect(res.model.parameters.some((p) => p.label === 'Position X')).toBe(true);
+  });
+  it('importiertes Netz auf Zielmaße in mm skalieren (auch je Achse) und alte Prozent-Projekte umwandeln', () => {
+    const box = triangulate((evaluateModel({ format: 'druckteil-modell', version: 1, name: 'B', parameters: [], geometry: { type: 'box', size: [40, 30, 80] } } as unknown as ModelDoc, {}) as EvalSuccess).geom);
+    const mesh = finishMesh(box, 'Baum', 'stl');
+    const doc = importModel(mesh);
+    expect(validateModelDoc(doc, { meshRefs: ['import1'] })).toEqual([]);
+    expect(meshSizeParams(doc)).toEqual(['groesseX', 'groesseY', 'groesseZ']);
+    const v = defaultValues(doc);
+    expect([v.groesseX, v.groesseY, v.groesseZ]).toEqual([40, 30, 80]);
+    const tall = ok(evaluateModel(doc, { ...v, groesseX: 60, groesseY: 45, groesseZ: 120 }, { import1: { triangles: mesh.triangles } }));
+    near(tall.bbox.size[0], 60); near(tall.bbox.size[1], 45); near(tall.bbox.size[2], 120);
+    expect(tall.derived.find((d) => d.id === 'massstabZ')?.value).toBeCloseTo(150, 6);
+    const flat = ok(evaluateModel(doc, { ...v, groesseZ: 20 }, { import1: { triangles: mesh.triangles } }));
+    near(flat.bbox.size[0], 40); near(flat.bbox.size[2], 20);
+    expect(validateModelDoc({ ...doc, geometry: { ...doc.geometry, scale: 2 } as ModelDoc['geometry'] }, { meshRefs: ['import1'] }).join()).toMatch(/nicht gleichzeitig/);
+    const old = { ...doc, parameters: [{ id: 'skalierung', label: 'Skalierung', unit: '%', value: 100, source: 'angegeben', group: 'Importiertes Teil' }, ...doc.parameters.slice(3)], derived: [],
+      geometry: { type: 'mesh', ref: 'import1', scale: 'skalierung / 100', rotate: ['drehungX', 'drehungY', 'drehungZ'] } } as unknown as ModelDoc;
+    const up = upgradeImportScale(old, { skalierung: 150, drehungX: 0, drehungY: 0, drehungZ: 0 }, { import1: mesh.info.size as [number, number, number] })!;
+    expect(validateModelDoc(up.doc, { meshRefs: ['import1'] })).toEqual([]);
+    expect(up.values.groesseZ).toBeCloseTo(120, 6);
+    const r = ok(evaluateModel(up.doc, up.values, { import1: { triangles: mesh.triangles } }));
+    near(r.bbox.size[2], 120);
+    expect(upgradeImportScale(up.doc, up.values, { import1: [1, 1, 1] })).toBeNull();
   });
 });
 

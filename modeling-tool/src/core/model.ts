@@ -49,7 +49,7 @@ export type GeoNode =
   | { type: 'box'; size: Vec3; center?: Vec3; rounding?: Value; chamfer?: Value; edges?: 'vertical' | 'all'; label?: string }
   | { type: 'cylinder'; diameter: Value; height: Value; center?: Vec3; axis?: 'x' | 'y' | 'z'; segments?: number; diameterTop?: Value; chamfer?: Value; rounding?: Value; label?: string }
   | { type: 'hull'; children: GeoNode[]; label?: string }
-  | { type: 'mesh'; ref: string; scale?: Value; rotate?: Vec3; label?: string }
+  | { type: 'mesh'; ref: string; scale?: Value; /** Zielgröße X/Y/Z in mm vor der Drehung (statt scale) */ size?: Vec3; rotate?: Vec3; label?: string }
   | { type: 'hole'; standard: HoleStandard; kind: HoleKind; depth: Value; center?: Vec3; direction?: HoleDirection; diameter?: Value; label?: string }
   | { type: 'translate'; offset: Vec3; children: GeoNode[]; label?: string }
   | { type: 'rotate'; angles: Vec3; children: GeoNode[]; label?: string }
@@ -85,7 +85,7 @@ const NODE_KEYS: Record<string, string[]> = {
   box: ['type', 'size', 'center', 'rounding', 'chamfer', 'edges', 'label'],
   cylinder: ['type', 'diameter', 'height', 'center', 'axis', 'segments', 'diameterTop', 'chamfer', 'rounding', 'label'],
   hull: ['type', 'children', 'label'],
-  mesh: ['type', 'ref', 'scale', 'rotate', 'label'],
+  mesh: ['type', 'ref', 'scale', 'size', 'rotate', 'label'],
   hole: ['type', 'standard', 'kind', 'depth', 'center', 'direction', 'diameter', 'label'],
   translate: ['type', 'offset', 'children', 'label'],
   rotate: ['type', 'angles', 'children', 'label'],
@@ -194,6 +194,8 @@ export function validateModelDoc(doc: unknown, opts: { meshRefs?: string[] } = {
         if (typeof n.ref !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(n.ref)) errs.push(`${w}.ref muss die Kennung eines importierten Netzes sein`);
         else if (opts.meshRefs && !opts.meshRefs.includes(n.ref)) errs.push(`${w}.ref "${n.ref}" ist kein importiertes Netz (vorhanden: ${opts.meshRefs.join(', ') || 'keins'})`);
         if (n.scale !== undefined) checkExpr(n.scale, `${w}.scale`, known);
+        if (n.size !== undefined) vec(n.size, `${w}.size`);
+        if (n.scale !== undefined && n.size !== undefined) errs.push(`${w} (mesh): scale und size nicht gleichzeitig`);
         if (n.rotate !== undefined) vec(n.rotate, `${w}.rotate`);
         break;
       case 'hole':

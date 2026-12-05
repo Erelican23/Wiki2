@@ -162,9 +162,19 @@ export function evaluateModel(doc: ModelDoc, values: Record<string, number>, mes
           if (!base) { base = meshToGeom(m.triangles); meshCache.set(m.triangles, base); }
           g = base;
         } else g = primitives.cuboid({ size: m.size, center: [0, 0, m.size[2] / 2] });
-        const sc = n.scale !== undefined ? num(n.scale, name(n, w)) : 1;
-        if (!(sc > 1e-6)) throw new GeoError(`${name(n, w)}: Skalierung muss größer als 0 sein`);
-        if (sc !== 1) g = transforms.scale([sc, sc, sc], g);
+        let sc: [number, number, number];
+        if (n.size !== undefined) {
+          // Zielmaße in mm: Faktor je Achse aus der Größe des Originalnetzes
+          const target = vec(n.size, name(n, w));
+          if (!target.every((x) => x > 1e-6)) throw new GeoError(`${name(n, w)}: Maße müssen größer als 0 sein`);
+          const [bmn, bmx] = measurements.measureBoundingBox(g);
+          sc = target.map((t, i) => t / Math.max(1e-9, bmx[i] - bmn[i])) as [number, number, number];
+        } else {
+          const s = n.scale !== undefined ? num(n.scale, name(n, w)) : 1;
+          if (!(s > 1e-6)) throw new GeoError(`${name(n, w)}: Skalierung muss größer als 0 sein`);
+          sc = [s, s, s];
+        }
+        if (sc.some((x) => Math.abs(x - 1) > 1e-12)) g = transforms.scale(sc, g);
         if (n.rotate) {
           const a = vec(n.rotate, name(n, w)).map((x) => (x * Math.PI) / 180) as [number, number, number];
           if (a.some((x) => x !== 0)) g = transforms.rotate(a, g);

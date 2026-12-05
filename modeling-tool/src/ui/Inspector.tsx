@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { evalValue, formatGermanNumber, parseGermanNumber } from '../core/expr';
 import * as H from '../core/history';
 import type { Param } from '../core/model';
+import { meshSizeParams } from '../core/importers';
 import { elementGroups } from '../core/place';
 import { Icon } from './icons';
 import * as A from './state/actions';
@@ -27,6 +28,7 @@ export function Inspector() {
   const checks = useApp((s) => s.checks);
   const highlight = useApp((s) => s.highlight);
   const focusGroup = useApp((s) => s.focusGroup);
+  const ratioLock = useApp((s) => s.ratioLock);
   const snap = H.current(history);
   const [q, setQ] = useState('');
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -42,6 +44,7 @@ export function Inspector() {
     return [...g];
   }, [model, q]);
   const elements = useMemo(() => (model ? [...elementGroups(model)] : []), [model]);
+  const sizeIds = useMemo(() => (model ? meshSizeParams(model) : null), [model]);
 
   useEffect(() => {
     if (!focusGroup) return;
@@ -99,9 +102,17 @@ export function Inspector() {
           {groups.map(([g, ps]) => (
             <div key={g} className={`grp ${focusGroup === g ? 'focus' : ''}`} data-group={g}>
               {(groups.length > 1 || g !== 'Maße') && (
-                <button type="button" className="grp-h" aria-expanded={!closed.has(g)} onClick={() => toggle(g)}>
-                  <Icon name="chev" size={12} className={closed.has(g) ? '' : 'rot90'} />{g}<span className="cnt">{ps.length}</span>
-                </button>
+                <div className="grp-row">
+                  <button type="button" className="grp-h" aria-expanded={!closed.has(g)} onClick={() => toggle(g)}>
+                    <Icon name="chev" size={12} className={closed.has(g) ? '' : 'rot90'} />{g}<span className="cnt">{ps.length}</span>
+                  </button>
+                  {sizeIds && ps.some((x) => sizeIds.includes(x.id)) && (
+                    <button type="button" className={`ratio ${ratioLock ? 'on' : ''}`} aria-pressed={ratioLock} onClick={A.toggleRatioLock} data-testid="ratio-lock"
+                      title={ratioLock ? 'Proportional: ein Maß ändern, die anderen gehen mit' : 'Achsen einzeln: jedes Maß für sich'}>
+                      <Icon name={ratioLock ? 'link' : 'unlink'} size={14} />{ratioLock ? 'proportional' : 'einzeln'}
+                    </button>
+                  )}
+                </div>
               )}
               {!closed.has(g) && ps.map((x) => (
                 <ParamRow key={x.id} param={x} value={values[x.id] ?? x.value} scope={scope} error={errorFor(x)} locked={snap.locked.includes(x.id)} flash={highlight.includes(x.id)} />

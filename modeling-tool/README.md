@@ -75,8 +75,10 @@ Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippe
   **Schloss** immer sichtbar), abgeleitete Maße, Druckbarkeit. Ungültige Eingaben: Vorschau bleibt beim letzten gültigen Stand,
   „Eingabe verwerfen“ setzt zurück.
 - **Import:** STL (binär/ASCII), OBJ, 3MF und STEP (über OpenCascade/occt-import-js, WASM, offline). Das Netz wird mittig auf die
-  Druckplatte gestellt, auf Geschlossenheit geprüft und als fester Grundkörper (`mesh`-Knoten) mit Skalierung und Drehung als
-  Parameter übernommen. Bohrungen/Anbauten per Drag & Drop (feste Koordinaten) oder per Prompt; Claude bekommt nur die Kenndaten
+  Druckplatte gestellt, auf Geschlossenheit geprüft und als fester Grundkörper (`mesh`-Knoten) übernommen. Die Größe stellst du
+  direkt in mm ein (Breite X, Tiefe Y, Höhe Z, vor der Drehung); mit dem Kettenschloss „proportional“ gehen die anderen Achsen
+  mit, „einzeln“ verzerrt gezielt. Der Maßstab in % steht unter „Abgeleitet“. Ältere Projekte mit Prozent-Skalierung werden
+  beim Öffnen umgestellt. Drehung um X/Y/Z bleibt als Parameter. Bohrungen/Anbauten per Drag & Drop (feste Koordinaten) oder per Prompt; Claude bekommt nur die Kenndaten
   (Hüllbox, Dreiecke), nicht das Netz. Das Netz wird in der Projektdatei eingebettet. Modelle mit Netz rechnen in einem Web Worker
   mit 30 s Zeitlimit; bei Überschreitung bleibt der letzte gültige Stand stehen.
   3MF: auch komprimierte Projekte aus Bambu Studio, OrcaSlicer und PrusaSlicer; Komponenten (auch in Unterdateien) und

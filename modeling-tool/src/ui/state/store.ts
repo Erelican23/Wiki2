@@ -41,6 +41,8 @@ export interface AppState {
   question: { entryId: string; originalPrompt: string; questions: Frage[] } | null;
   image: { name: string; dataUrl: string } | null;
   newPartHint: string | null;
+  /** Kettenschloss: Maße eines importierten Teils proportional ändern */
+  ratioLock: boolean;
   /** Text in der Eingabezeile (geteilt zwischen Startansicht, Eingabezeile und Antwort-Chips) */
   prompt: string;
 
@@ -74,7 +76,7 @@ const readPref = (k: string, d: boolean) => { try { const v = localStorage.getIt
 export const initialState = (): AppState => ({
   history: emptyHistory(), assets: {}, draft: null, unreadable: [], paramErrors: [], shown: null,
   title: 'Neues Bauteil', projectPath: null, saveState: 'leer', previous: null,
-  busy: null, question: null, image: null, newPartHint: null, prompt: '',
+  busy: null, question: null, image: null, newPartHint: null, prompt: '', ratioLock: true,
   tool: 'orbit', insert: { item: 'durchgang', standard: 'M3', diameter: null }, clip: { axis: 'x', pos: 0.5, flip: false }, measurement: null, compare: null,
   display: { dims: true, edges: true, grid: true }, view: 'iso', fitKey: 0, checks: null, highlight: [], focusGroup: null, computing: false, importing: null,
   historyOpen: readPref('dk.historyOpen', typeof window !== 'undefined' ? window.innerWidth >= 1440 : true), inspectorOpen: true,
