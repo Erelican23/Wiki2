@@ -1,0 +1,84 @@
+/**
+ * Startet die lokal installierte Claude-Code-CLI im Print-Modus.
+ * Der Prompt geht über stdin (keine Längen- oder Quoting-Probleme, auch unter Windows).
+ */
+import { spawn } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+export const CLI = process.env.CLAUDE_CLI || 'claude';
+const TIMEOUT = Number(process.env.CLAUDE_TIMEOUT_MS || 300_000);
+const MODEL = process.env.CLAUDE_MODEL; // optional, z. B. "opus" oder "sonnet"
+const isWin = process.platform === 'win32';
+
+// Leeres Arbeitsverzeichnis, damit die CLI keine Projektdateien oder CLAUDE.md einliest
+const workDir = mkdtempSync(join(tmpdir(), 'druckteil-cli-'));
+
+export class CliError extends Error {
+  constructor(message: string, public kind: 'missing' | 'auth' | 'timeout' | 'failed') { super(message); }
+}
+
+function run(args: string[], stdin: string, timeout = TIMEOUT): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const env = { ...process.env };
+    delete env.CLAUDECODE; // erlaubt den Start auch aus einer Claude-Code-Sitzung heraus
+    // Unter Windows ist "claude" oft eine .cmd-Datei, die nur über die Shell startet; leere Argumente müssen dann quotiert werden.
+    const finalArgs = isWin ? args.map((a) => (a === '' ? '""' : a)) : args;
+    // Ein Node-Skript (z. B. die Test-Attrappe) wird direkt mit Node gestartet, das funktioniert auch unter Windows
+    const viaNode = /\.(mjs|cjs|js)$/i.test(CLI);
+    const useShell = isWin && !/\.exe$/i.test(CLI);
+    const cmd = useShell && /\s/.test(CLI) && !CLI.startsWith('"') ? `"${CLI}"` : CLI; // cmd.exe trennt Pfade mit Leerzeichen sonst auf
+    const child = viaNode
+      ? spawn(process.execPath, [CLI, ...args], { cwd: workDir, env, windowsHide: true })
+      : spawn(cmd, finalArgs, { cwd: workDir, env, shell: useShell, windowsHide: true });
+    let stdout = '', stderr = '';
+    const timer = setTimeout(() => { child.kill(); reject(new CliError(`Claude Code hat nicht innerhalb von ${Math.round(timeout / 1000)} s geantwortet.`, 'timeout')); }, timeout);
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', (e: NodeJS.ErrnoException) => {
+      clearTimeout(timer);
+      reject(new CliError(e.code === 'ENOENT' ? `Claude-Code-CLI "${CLI}" wurde nicht gefunden. Ist sie installiert und im PATH?` : e.message, 'missing'));
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (isWin && code !== 0 && /is not recognized|nicht als interner/i.test(stderr)) reject(new CliError(`Claude-Code-CLI "${CLI}" wurde nicht gefunden.`, 'missing'));
+      else resolve({ code, stdout, stderr });
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(stdin);
+  });
+}
+
+export async function cliVersion(): Promise<string | null> {
+  try {
+    const r = await run(['--version'], '', 15_000);
+    return r.code === 0 ? r.stdout.trim() : null;
+  } catch { return null; }
+}
+
+/** Ruft die CLI auf und liefert den Antworttext des Modells. */
+export async function askClaude(prompt: string): Promise<{ text: string; durationMs?: number; costUsd?: number }> {
+  const base = ['-p', '--output-format', 'json'];
+  const extra = ['--tools', '', '--no-session-persistence', ...(MODEL ? ['--model', MODEL] : [])];
+  let r = await run([...base, ...extra], prompt);
+  if (r.code !== 0 && /unknown option|unbekannte option/i.test(r.stderr)) r = await run([...base, ...(MODEL ? ['--model', MODEL] : [])], prompt); // ältere CLI-Versionen
+  let out: { result?: string; is_error?: boolean; duration_ms?: number; total_cost_usd?: number } | undefined;
+  try { out = JSON.parse(r.stdout); } catch { /* unten behandelt */ }
+  const msg = out?.result || r.stderr.trim() || r.stdout.trim();
+  if (!out || out.is_error || r.code !== 0) {
+    if (/auth|log ?in|sign(ed)? in|api key|anmeld/i.test(msg)) throw new CliError(`Claude Code ist nicht angemeldet. Starte einmal „claude“ im Terminal und melde dich an. (${msg.slice(0, 300)})`, 'auth');
+    throw new CliError(`Claude Code meldet einen Fehler: ${msg.slice(0, 500) || `Exit-Code ${r.code}`}`, 'failed');
+  }
+  return { text: out.result ?? '', durationMs: out.duration_ms, costUsd: out.total_cost_usd };
+}
+
+/** Holt das JSON-Objekt aus dem Antworttext (toleriert Code-Fences und Text drumherum). */
+export function extractJson(text: string): unknown {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(text);
+  const body = fenced ? fenced[1] : text;
+  const start = body.indexOf('{'), end = body.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('Die Antwort enthält kein JSON-Objekt.');
+  try { return JSON.parse(body.slice(start, end + 1)); }
+  catch (e) { throw new Error(`Die Antwort ist kein gültiges JSON: ${(e as Error).message}`); }
+}

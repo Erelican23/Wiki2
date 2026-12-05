@@ -1,0 +1,87 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const PORT = 18787;
+const logDir = mkdtempSync(join(tmpdir(), 'fake-claude-'));
+let server: ChildProcess;
+const calls = () => readdirSync(logDir).sort().map((f) => JSON.parse(readFileSync(join(logDir, f), 'utf8')) as { args: string[]; prompt: string });
+const post = async (body: unknown) => {
+  const r = await fetch(`http://127.0.0.1:${PORT}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, data: await r.json() };
+};
+
+beforeAll(async () => {
+  server = spawn(process.execPath, ['--import', 'tsx', 'server/index.ts'], { // ohne npx, damit es auch unter Windows startet
+    env: { ...process.env, PORT: String(PORT), CLAUDE_CLI: join(__dirname, 'fake-claude.mjs'), FAKE_CLAUDE_LOG: logDir },
+    stdio: 'pipe',
+  });
+  await new Promise<void>((res, rej) => {
+    server.stdout!.on('data', (d) => { if (String(d).includes('Backend läuft')) res(); });
+    setTimeout(() => rej(new Error('Server startet nicht')), 20000);
+  });
+}, 30000);
+afterAll(() => { server?.kill(); });
+
+describe('Backend mit Test-Double der CLI', () => {
+  it('meldet die CLI-Version', async () => {
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json());
+    expect(r.version).toMatch(/9\.9\.9/);
+  });
+
+  it('ruft die CLI im Print-Modus ohne Werkzeuge auf und übergibt Formatbeschreibung + Prompt über stdin', async () => {
+    const r = await post({ prompt: 'Erstelle einen U-förmigen Halter …' });
+    expect(r.status).toBe(200);
+    expect(r.data.response.status).toBe('modell');
+    const c = calls().at(-1)!;
+    expect(c.args).toEqual(['-p', '--output-format', 'json', '--tools', '', '--no-session-persistence']);
+    expect(c.prompt).toMatch(/druckteil-modell/);
+    expect(c.prompt).toMatch(/Wunsch des Nutzers: Erstelle einen U-förmigen Halter/);
+  });
+
+  it('Folgeprompt: aktuelle Modellbeschreibung und eingestellte Werte gehen mit, Ergebnis behält Spiel 0,8', async () => {
+    const m = JSON.parse(readFileSync(join(__dirname, 'fixtures/u-halter.json'), 'utf8')).modell;
+    const values = Object.fromEntries(m.parameters.map((p: { id: string; value: number }) => [p.id, p.value]));
+    values.spiel = 0.8;
+    const r = await post({ prompt: 'Ersetze die runden Bohrungen durch 8 mm lange Langlöcher parallel zu den langen Seiten', model: m, values });
+    expect(r.status).toBe(200);
+    const p = calls().at(-1)!.prompt;
+    expect(p).toMatch(/Änderungswunsch: Ersetze die runden Bohrungen/);
+    expect(p).toMatch(/- spiel \(Spiel pro Seite\): 0\.8 mm/);
+    expect(p).toMatch(/"id":"spiel"[^}]*"value":0\.8/);
+    const params = r.data.response.modell.parameters;
+    expect(params.find((x: { id: string }) => x.id === 'spiel').value).toBe(0.8);
+    expect(params.find((x: { id: string }) => x.id === 'lochBreite').value).toBe(4);
+    expect(params.find((x: { id: string }) => x.id === 'langlochLaenge')).toBeTruthy();
+  });
+
+  it('Rückfrage und Antwort darauf', async () => {
+    const q = await post({ prompt: 'Ein kleines Gehäuse für eine Platine' });
+    expect(q.data.response.status).toBe('rueckfrage');
+    const a = await post({ prompt: '60 × 40 × 20 mm', clarification: { originalPrompt: 'Ein kleines Gehäuse für eine Platine', questions: q.data.response.fragen } });
+    expect(a.data.response.status).toBe('modell');
+    expect(calls().at(-1)!.prompt).toMatch(/Antwort des Nutzers: 60 × 40 × 20 mm/);
+  });
+
+  it('ungültige Antwort wird mit Fehlerliste einmal zur Korrektur zurückgegeben', async () => {
+    const before = calls().length;
+    const r = await post({ prompt: 'KAPUTT bitte' });
+    expect(r.status).toBe(200);
+    expect(r.data.attempts).toBe(2);
+    const repair = calls()[before + 1].prompt;
+    expect(repair).toMatch(/## Korrektur/);
+    expect(repair).toMatch(/unbekannter Knotentyp "sphere"/);
+  });
+
+  it('JSON in Code-Fences wird akzeptiert', async () => {
+    const r = await post({ prompt: 'Abstandshalter FENCE' });
+    expect(r.data.response.modell.name).toMatch(/Abstandshalter/);
+  });
+
+  it('lehnt ein ungültiges aktuelles Modell ab', async () => {
+    const r = await post({ prompt: 'x', model: { format: 'falsch' } });
+    expect(r.status).toBe(400);
+  });
+});

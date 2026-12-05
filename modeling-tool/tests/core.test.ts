@@ -1,0 +1,167 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { evalValue, parseExpr, parseGermanNumber, ExprError } from '../src/core/expr';
+import { defaultValues, validateModelDoc, validateResponse, withValues, type ModelDoc } from '../src/core/model';
+import { evaluateModel, triangulate, type EvalSuccess } from '../src/core/geometry';
+import { stlBoundingBox, trianglesToStl } from '../src/core/stl';
+import { makeProject, parseProject } from '../src/core/project';
+
+const load = (f: string): ModelDoc => {
+  const r = validateResponse(JSON.parse(readFileSync(new URL(`./fixtures/${f}.json`, import.meta.url), 'utf8')));
+  if (!r.ok || r.value.status !== 'modell') throw new Error(JSON.stringify(r));
+  return r.value.modell;
+};
+const ok = (r: ReturnType<typeof evaluateModel>): EvalSuccess => { if (!r.ok) throw new Error(r.errors.join('; ')); return r; };
+const near = (a: number, b: number, eps = 1e-3) => expect(Math.abs(a - b)).toBeLessThan(eps);
+
+describe('Ausdrücke', () => {
+  it('rechnet mit Parametern, Punkt-vor-Strich, Funktionen und deutschen Dezimalzahlen', () => {
+    expect(evalValue('bauteilBreite + 2 * spiel', { bauteilBreite: 50, spiel: 0.5 })).toBe(51);
+    expect(evalValue('-(a - 1) ^ 2', { a: 3 })).toBe(-4);
+    expect(evalValue('max(a, 2,5) / 2', { a: 1 })).toBe(1.25);
+    expect(evalValue('0,5 * 4', {})).toBe(2);
+  });
+  it('lehnt Code, unbekannte Funktionen und Bezeichner ab', () => {
+    expect(() => parseExpr('alert(1)')).toThrow(ExprError);
+    expect(() => parseExpr('a; b')).toThrow(ExprError);
+    expect(() => parseExpr('constructor.constructor')).toThrow(ExprError);
+    expect(() => evalValue('constructor', {})).toThrow(ExprError);
+    expect(() => evalValue('toString', {})).toThrow(ExprError);
+  });
+  it('parst deutsche Zahleneingaben', () => {
+    expect(parseGermanNumber('0,5')).toBe(0.5);
+    expect(parseGermanNumber(' 12.25 ')).toBe(12.25);
+    expect(parseGermanNumber('1,2,3')).toBeNaN();
+    expect(parseGermanNumber('abc')).toBeNaN();
+  });
+});
+
+describe('Validierung', () => {
+  it('meldet unbekannte Knoten, Felder, Referenzen und Zirkelbezüge', () => {
+    const m = load('u-halter');
+    const bad = JSON.parse(JSON.stringify(m));
+    bad.geometry.children[0].type = 'sphere';
+    bad.derived.push({ id: 'x', expr: 'y + 1' }, { id: 'y', expr: 'x + 1' });
+    bad.parameters[0].min = 'gibtsNicht';
+    const errs = validateModelDoc(bad);
+    expect(errs.join('\n')).toMatch(/unbekannter Knotentyp "sphere"/);
+    expect(errs.join('\n')).toMatch(/gibtsNicht/);
+    const cyc = JSON.parse(JSON.stringify(m));
+    cyc.derived.push({ id: 'x', expr: 'y + 1' }, { id: 'y', expr: 'x + 1' });
+    expect(validateModelDoc(cyc).join()).toMatch(/Zirkelbezug/);
+    const extra = JSON.parse(JSON.stringify(m));
+    extra.geometry.children[1].code = 'process.exit()';
+    expect(validateModelDoc(extra).join()).toMatch(/unbekanntes Feld "code"/);
+  });
+  it('akzeptiert Rückfragen', () => {
+    const r = validateResponse({ status: 'rueckfrage', fragen: ['Wie hoch sollen die Seitenwände sein?'] });
+    expect(r.ok).toBe(true);
+  });
+});
+
+describe('Abnahme U-Halter (lokale Geometrie)', () => {
+  const m = load('u-halter');
+  const base = ok(evaluateModel(m, defaultValues(m)));
+
+  it('ist ein zusammenhängender Körper mit erwarteten Außenmaßen', () => {
+    // Breite = 51 lichte Weite + 2×3 Wand + 2×12 Laschen = 81; Länge 70; Höhe 3 + 20 = 23
+    near(base.bbox.size[0], 81); near(base.bbox.size[1], 70); near(base.bbox.size[2], 23);
+    near(base.bbox.min[2], 0);
+    expect(base.bodies).toBe(1);
+    expect(base.derived.find((d) => d.id === 'lichteWeite')!.value).toBe(51);
+  });
+
+  it('Laschen sitzen in der Draufsicht mittig an den beiden 70-mm-Seiten', () => {
+    // Querschnitt unterhalb der Laschendicke außerhalb der Wände muss Material enthalten
+    const tris = triangulate(base.geom);
+    let left = false, right = false;
+    for (let i = 0; i < tris.length; i += 3) {
+      const [x, y] = [tris[i], tris[i + 1]];
+      if (x < -28.5 - 1 && Math.abs(y) <= 8 + 1e-6) left = true;
+      if (x > 28.5 + 1 && Math.abs(y) <= 8 + 1e-6) right = true;
+      if (Math.abs(x) > 28.5 + 0.01) expect(Math.abs(y)).toBeLessThanOrEqual(8 + 1e-6); // Laschen nur mittig (16 mm breit)
+    }
+    expect(left && right).toBe(true);
+  });
+
+  it('Spiel 0,8 → lichte Weite 51,6 mm, Wand bleibt 3 mm, Laschen verbunden', () => {
+    const r = ok(evaluateModel(m, { ...defaultValues(m), spiel: 0.8 }));
+    expect(r.derived.find((d) => d.id === 'lichteWeite')!.value).toBeCloseTo(51.6, 9);
+    near(r.scope.aussenBreite - r.scope.lichteWeite, 6);
+    near(r.bbox.size[0], 81.6);
+    expect(r.bodies).toBe(1);
+  });
+
+  it('erkennt abgelöste Laschen als getrennte Teile', () => {
+    const bad = JSON.parse(JSON.stringify(m)) as ModelDoc;
+    bad.derived!.find((d) => d.id === 'laschenMitteX')!.expr = 'aussenBreite / 2 + laschenAusladung / 2 + 2';
+    const r = ok(evaluateModel(bad, defaultValues(bad)));
+    expect(r.bodies).toBe(3);
+    expect(r.warnings.join()).toMatch(/3 getrennten Teilen/);
+  });
+
+  it('erkennt bündig angesetzte Laschen ohne Überlappung als verbunden', () => {
+    const flush = JSON.parse(JSON.stringify(m));
+    const u = flush.geometry.children[0].children;
+    u[1].size[0] = 'laschenAusladung'; u[1].center[0] = '-laschenMitteX';
+    u[2].size[0] = 'laschenAusladung'; u[2].center[0] = 'laschenMitteX';
+    expect(ok(evaluateModel(flush, defaultValues(flush))).bodies).toBe(1);
+  });
+
+  it('ungültige Maße liefern konkrete Gründe', () => {
+    const r = evaluateModel(m, { ...defaultValues(m), lochDurchmesser: 15 });
+    expect(r.ok).toBe(false);
+    expect((r as { errors: string[] }).errors.join()).toMatch(/Bohrung ist zu groß/);
+    const r2 = evaluateModel(m, { ...defaultValues(m), wandstaerke: 0.2 });
+    expect((r2 as { errors: string[] }).errors.join()).toMatch(/Wandstärke: mindestens 1 mm/);
+  });
+
+  it('Langloch-Folgemodell: Spiel und Lochbreite erhalten, Langlochlänge neu', () => {
+    const s = load('u-halter-langloch');
+    const v = defaultValues(s);
+    expect(v.spiel).toBe(0.8);
+    expect(v.lochBreite).toBe(4);
+    expect(s.parameters.find((p) => p.id === 'langlochLaenge')!.value).toBe(8);
+    const r = ok(evaluateModel(s, v));
+    expect(r.bodies).toBe(1);
+    near(r.bbox.size[0], 81.6);
+    const r2 = ok(evaluateModel(s, { ...v, langlochLaenge: 12 }));
+    expect(r2.bodies).toBe(1);
+    expect(evaluateModel(s, { ...v, langlochLaenge: 15 }).ok).toBe(false); // zu lang für 16-mm-Lasche
+  });
+
+  it('STL hat dieselben Maße (mm) wie die Vorschau', () => {
+    const bb = stlBoundingBox(trianglesToStl(triangulate(base.geom)));
+    for (let i = 0; i < 3; i++) near(bb.size[i], base.bbox.size[i]);
+    near(bb.size[0], 81);
+  });
+
+  it('Projekt speichern und öffnen stellt Geometrie und Parameter wieder her', () => {
+    const values = { ...defaultValues(m), spiel: 0.8, laschenAusladung: 14 };
+    const before = ok(evaluateModel(m, values));
+    const text = JSON.stringify(makeProject(m, values, ['Prompt']));
+    const p = parseProject(text);
+    if (!p.ok) throw new Error(p.errors.join());
+    expect(p.project.values).toEqual(values);
+    const after = ok(evaluateModel(p.project.model, p.project.values));
+    expect(after.bbox).toEqual(before.bbox);
+    expect(Array.from(triangulate(after.geom))).toEqual(Array.from(triangulate(before.geom)));
+  });
+
+  it('withValues schreibt aktuelle Werte in die Beschreibung für Folgeprompts', () => {
+    const w = withValues(m, { spiel: 0.8 });
+    expect(w.parameters.find((p) => p.id === 'spiel')!.value).toBe(0.8);
+    expect(m.parameters.find((p) => p.id === 'spiel')!.value).toBe(0.5);
+  });
+});
+
+describe('Abstandshalter (anders aufgebautes Bauteil)', () => {
+  const m = load('abstandshalter');
+  it('liefert eigene Parameter und korrekte Maße', () => {
+    expect(m.parameters.map((p) => p.id)).toEqual(['hoehe', 'aussenDurchmesser', 'innenDurchmesser']);
+    const r = ok(evaluateModel(m, { hoehe: 15, aussenDurchmesser: 20, innenDurchmesser: 6.5 }));
+    near(r.bbox.size[0], 20); near(r.bbox.size[1], 20); near(r.bbox.size[2], 15);
+    expect(r.bodies).toBe(1);
+    expect(evaluateModel(m, { hoehe: 15, aussenDurchmesser: 8, innenDurchmesser: 7.5 }).ok).toBe(false);
+  });
+});

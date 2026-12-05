@@ -1,0 +1,23 @@
+{
+  "status": "modell",
+  "modell": {
+    "format": "druckteil-modell",
+    "version": 1,
+    "name": "Zylindrischer Abstandshalter",
+    "parameters": [
+      { "id": "hoehe", "label": "Höhe", "unit": "mm", "value": 10, "min": 0.5, "max": 200, "step": 0.5, "source": "angegeben" },
+      { "id": "aussenDurchmesser", "label": "Außendurchmesser", "unit": "mm", "value": 12, "min": 2, "max": 150, "step": 0.5, "source": "angegeben" },
+      { "id": "innenDurchmesser", "label": "Innenbohrung", "unit": "mm", "value": 5.3, "min": 0.5, "max": "aussenDurchmesser - 1.6", "step": 0.1, "source": "angegeben" }
+    ],
+    "derived": [
+      { "id": "wand", "label": "Wandstärke", "unit": "mm", "expr": "(aussenDurchmesser - innenDurchmesser) / 2" }
+    ],
+    "geometry": {
+      "type": "subtract",
+      "children": [
+        { "type": "cylinder", "label": "Körper", "diameter": "aussenDurchmesser", "height": "hoehe", "center": [0, 0, "hoehe / 2"] },
+        { "type": "cylinder", "label": "Bohrung", "diameter": "innenDurchmesser", "height": "hoehe + 2", "center": [0, 0, "hoehe / 2"] }
+      ]
+    }
+  }
+}
