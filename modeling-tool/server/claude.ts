@@ -7,9 +7,14 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-export const CLI = process.env.CLAUDE_CLI || 'claude';
+import { detectCli } from './cli-detect';
+import { loadSettings } from './settings';
+
 const TIMEOUT = Number(process.env.CLAUDE_TIMEOUT_MS || 300_000);
-const MODEL = process.env.CLAUDE_MODEL; // optional, z. B. "opus" oder "sonnet"
+
+/** Aktueller CLI-Pfad: Einstellung > CLAUDE_CLI > PATH > Desktop-App; sonst "claude". */
+export function currentCli() { return detectCli(loadSettings().cliPath) ?? { path: 'claude', source: 'path' as const }; }
+const currentModel = () => loadSettings().model || process.env.CLAUDE_MODEL; // optional, z. B. "opus" oder "sonnet"
 const isWin = process.platform === 'win32';
 
 // Leeres Arbeitsverzeichnis, damit die CLI keine Projektdateien oder CLAUDE.md einliest
@@ -20,6 +25,7 @@ export class CliError extends Error {
 }
 
 function run(args: string[], stdin: string, timeout = TIMEOUT): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const CLI = currentCli().path;
   return new Promise((resolve, reject) => {
     const env = { ...process.env };
     delete env.CLAUDECODE; // erlaubt den Start auch aus einer Claude-Code-Sitzung heraus
@@ -30,7 +36,7 @@ function run(args: string[], stdin: string, timeout = TIMEOUT): Promise<{ code: 
     const useShell = isWin && !/\.exe$/i.test(CLI);
     const cmd = useShell && /\s/.test(CLI) && !CLI.startsWith('"') ? `"${CLI}"` : CLI; // cmd.exe trennt Pfade mit Leerzeichen sonst auf
     const child = viaNode
-      ? spawn(process.execPath, [CLI, ...args], { cwd: workDir, env, windowsHide: true })
+      ? spawn(process.execPath, [CLI, ...args], { cwd: workDir, env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true })
       : spawn(cmd, finalArgs, { cwd: workDir, env, shell: useShell, windowsHide: true });
     let stdout = '', stderr = '';
     const timer = setTimeout(() => { child.kill(); reject(new CliError(`Claude Code hat nicht innerhalb von ${Math.round(timeout / 1000)} s geantwortet.`, 'timeout')); }, timeout);
@@ -42,7 +48,7 @@ function run(args: string[], stdin: string, timeout = TIMEOUT): Promise<{ code: 
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (isWin && code !== 0 && /is not recognized|nicht als interner/i.test(stderr)) reject(new CliError(`Claude-Code-CLI "${CLI}" wurde nicht gefunden.`, 'missing'));
+      if (isWin && code !== 0 && /is not recognized|nicht als interner|Pfad nicht finden|cannot find the path|Datei nicht finden|cannot find the file/i.test(stderr)) reject(new CliError(`Claude-Code-CLI "${CLI}" wurde nicht gefunden.`, 'missing'));
       else resolve({ code, stdout, stderr });
     });
     child.stdin.on('error', () => {});
@@ -57,14 +63,48 @@ export async function cliVersion(): Promise<string | null> {
   } catch { return null; }
 }
 
-/** Ruft die CLI auf und liefert den Antworttext des Modells. */
-export async function askClaude(prompt: string): Promise<{ text: string; durationMs?: number; costUsd?: number }> {
-  const base = ['-p', '--output-format', 'json'];
+/** Fragt `claude auth status` ab (neuere CLI-Versionen); null = unbekannt. */
+export async function cliLoggedIn(): Promise<boolean | null> {
+  try {
+    const r = await run(['auth', 'status'], '', 15_000);
+    const m = /"loggedIn"\s*:\s*(true|false)/.exec(r.stdout);
+    return m ? m[1] === 'true' : null;
+  } catch { return null; }
+}
+
+/** Zerlegt eine data:-URL in Medientyp und Base64-Daten (nur PNG, JPEG, WebP, GIF). */
+export function parseImage(dataUrl: string): { media_type: string; data: string } | null {
+  const m = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
+  return m ? { media_type: m[1], data: m[2].replace(/\s/g, '') } : null;
+}
+
+type CliResult = { result?: string; is_error?: boolean; duration_ms?: number; total_cost_usd?: number; type?: string };
+
+/**
+ * Ruft die CLI auf und liefert den Antworttext des Modells.
+ * Mit Bild läuft die Eingabe als stream-json (eine Nutzernachricht mit Bild- und Textblock).
+ */
+export async function askClaude(prompt: string, image?: string): Promise<{ text: string; durationMs?: number; costUsd?: number }> {
+  const img = image ? parseImage(image) : null;
+  if (image && !img) throw new CliError('Das Bild hat kein unterstütztes Format (PNG, JPEG, WebP, GIF).', 'failed');
+  const base = img ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : ['-p', '--output-format', 'json'];
+  const stdin = img
+    ? JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', ...img } }, { type: 'text', text: prompt }] } }) + '\n'
+    : prompt;
+  const MODEL = currentModel();
   const extra = ['--tools', '', '--no-session-persistence', ...(MODEL ? ['--model', MODEL] : [])];
-  let r = await run([...base, ...extra], prompt);
-  if (r.code !== 0 && /unknown option|unbekannte option/i.test(r.stderr)) r = await run([...base, ...(MODEL ? ['--model', MODEL] : [])], prompt); // ältere CLI-Versionen
-  let out: { result?: string; is_error?: boolean; duration_ms?: number; total_cost_usd?: number } | undefined;
-  try { out = JSON.parse(r.stdout); } catch { /* unten behandelt */ }
+  let r = await run([...base, ...extra], stdin);
+  if (r.code !== 0 && /unknown option|unbekannte option/i.test(r.stderr)) r = await run([...base, ...(MODEL ? ['--model', MODEL] : [])], stdin); // ältere CLI-Versionen
+  let out: CliResult | undefined;
+  if (img) {
+    // stream-json: eine JSON-Zeile pro Ereignis, das Ergebnis steht in der Zeile mit type "result"
+    for (const line of r.stdout.split(/\r?\n/).reverse()) {
+      if (!line.trim()) continue;
+      try { const j = JSON.parse(line) as CliResult; if (j.type === 'result') { out = j; break; } } catch { /* nächste Zeile */ }
+    }
+  } else {
+    try { out = JSON.parse(r.stdout); } catch { /* unten behandelt */ }
+  }
   const msg = out?.result || r.stderr.trim() || r.stdout.trim();
   if (!out || out.is_error || r.code !== 0) {
     if (/auth|log ?in|sign(ed)? in|api key|anmeld/i.test(msg)) throw new CliError(`Claude Code ist nicht angemeldet. Starte einmal „claude“ im Terminal und melde dich an. (${msg.slice(0, 300)})`, 'auth');

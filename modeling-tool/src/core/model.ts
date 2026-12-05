@@ -9,6 +9,12 @@ export const MODEL_FORMAT = 'druckteil-modell';
 export const MODEL_VERSION = 1;
 
 export type Vec3 = [Value, Value, Value];
+export const HOLE_STANDARDS = ['M2', 'M2.5', 'M3', 'M4', 'M5', 'M6', 'M8'] as const;
+export const HOLE_KINDS = ['durchgang', 'kernloch', 'senkkopf', 'zylinderkopf', 'mutter', 'einschmelz'] as const;
+export const HOLE_DIRECTIONS = ['z', '-z', 'x', '-x', 'y', '-y'] as const;
+export type HoleStandard = (typeof HOLE_STANDARDS)[number];
+export type HoleKind = (typeof HOLE_KINDS)[number];
+export type HoleDirection = (typeof HOLE_DIRECTIONS)[number];
 
 export interface Param {
   id: string;
@@ -40,8 +46,11 @@ export interface Constraint {
 }
 
 export type GeoNode =
-  | { type: 'box'; size: Vec3; center?: Vec3; label?: string }
-  | { type: 'cylinder'; diameter: Value; height: Value; center?: Vec3; axis?: 'x' | 'y' | 'z'; segments?: number; label?: string }
+  | { type: 'box'; size: Vec3; center?: Vec3; rounding?: Value; chamfer?: Value; edges?: 'vertical' | 'all'; label?: string }
+  | { type: 'cylinder'; diameter: Value; height: Value; center?: Vec3; axis?: 'x' | 'y' | 'z'; segments?: number; diameterTop?: Value; chamfer?: Value; rounding?: Value; label?: string }
+  | { type: 'hull'; children: GeoNode[]; label?: string }
+  | { type: 'mesh'; ref: string; scale?: Value; rotate?: Vec3; label?: string }
+  | { type: 'hole'; standard: HoleStandard; kind: HoleKind; depth: Value; center?: Vec3; direction?: HoleDirection; diameter?: Value; label?: string }
   | { type: 'translate'; offset: Vec3; children: GeoNode[]; label?: string }
   | { type: 'rotate'; angles: Vec3; children: GeoNode[]; label?: string }
   | { type: 'union'; children: GeoNode[]; label?: string }
@@ -61,15 +70,23 @@ export interface ModelDoc {
 /** Antwort der Claude-Code-CLI an das Backend. */
 export type GenerationResponse =
   | { status: 'modell'; modell: ModelDoc; hinweise?: string[] }
-  | { status: 'rueckfrage'; fragen: string[]; hinweise?: string[] };
+  | { status: 'rueckfrage'; fragen: Frage[]; hinweise?: string[] };
+
+/** Rückfrage: Text oder Text mit Antwortvorschlägen zum Anklicken. */
+export type Frage = string | { frage: string; optionen?: string[] };
+export const frageText = (f: Frage) => (typeof f === 'string' ? f : f.frage);
+export const frageOptionen = (f: Frage) => (typeof f === 'string' ? [] : f.optionen ?? []);
 
 export const MAX_NODES = 400;
 export const MAX_DEPTH = 24;
 export const MAX_PARAMS = 60;
 
 const NODE_KEYS: Record<string, string[]> = {
-  box: ['type', 'size', 'center', 'label'],
-  cylinder: ['type', 'diameter', 'height', 'center', 'axis', 'segments', 'label'],
+  box: ['type', 'size', 'center', 'rounding', 'chamfer', 'edges', 'label'],
+  cylinder: ['type', 'diameter', 'height', 'center', 'axis', 'segments', 'diameterTop', 'chamfer', 'rounding', 'label'],
+  hull: ['type', 'children', 'label'],
+  mesh: ['type', 'ref', 'scale', 'rotate', 'label'],
+  hole: ['type', 'standard', 'kind', 'depth', 'center', 'direction', 'diameter', 'label'],
   translate: ['type', 'offset', 'children', 'label'],
   rotate: ['type', 'angles', 'children', 'label'],
   union: ['type', 'children', 'label'],
@@ -82,7 +99,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
  * Prüft Struktur, IDs, Ausdrücke und Referenzen. Gibt eine Liste deutscher Fehlermeldungen zurück
  * (leer = gültig). Wertebereiche und Geometrie werden erst in evaluateModel geprüft.
  */
-export function validateModelDoc(doc: unknown): string[] {
+export function validateModelDoc(doc: unknown, opts: { meshRefs?: string[] } = {}): string[] {
   const errs: string[] = [];
   if (!isObj(doc)) return ['Modellbeschreibung ist kein JSON-Objekt'];
   if (doc.format !== MODEL_FORMAT) errs.push(`format muss "${MODEL_FORMAT}" sein`);
@@ -166,17 +183,38 @@ export function validateModelDoc(doc: unknown): string[] {
     if (n.label !== undefined && typeof n.label !== 'string') errs.push(`${w}: label muss Text sein`);
     if (n.center !== undefined) vec(n.center, `${w}.center`);
     switch (t) {
-      case 'box': vec(n.size, `${w}.size`); break;
+      case 'box':
+        vec(n.size, `${w}.size`);
+        if (n.rounding !== undefined) checkExpr(n.rounding, `${w}.rounding`, known);
+        if (n.chamfer !== undefined) checkExpr(n.chamfer, `${w}.chamfer`, known);
+        if (n.rounding !== undefined && n.chamfer !== undefined) errs.push(`${w} (box): rounding und chamfer nicht gleichzeitig`);
+        if (n.edges !== undefined && !['vertical', 'all'].includes(n.edges as string)) errs.push(`${w}.edges muss "vertical" oder "all" sein`);
+        break;
+      case 'mesh':
+        if (typeof n.ref !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(n.ref)) errs.push(`${w}.ref muss die Kennung eines importierten Netzes sein`);
+        else if (opts.meshRefs && !opts.meshRefs.includes(n.ref)) errs.push(`${w}.ref "${n.ref}" ist kein importiertes Netz (vorhanden: ${opts.meshRefs.join(', ') || 'keins'})`);
+        if (n.scale !== undefined) checkExpr(n.scale, `${w}.scale`, known);
+        if (n.rotate !== undefined) vec(n.rotate, `${w}.rotate`);
+        break;
+      case 'hole':
+        if (!HOLE_STANDARDS.includes(n.standard as HoleStandard)) errs.push(`${w}.standard muss eines von ${HOLE_STANDARDS.join(', ')} sein`);
+        if (!HOLE_KINDS.includes(n.kind as HoleKind)) errs.push(`${w}.kind muss eines von ${HOLE_KINDS.join(', ')} sein`);
+        if (n.direction !== undefined && !HOLE_DIRECTIONS.includes(n.direction as HoleDirection)) errs.push(`${w}.direction muss eines von ${HOLE_DIRECTIONS.join(', ')} sein`);
+        checkExpr(n.depth, `${w}.depth`, known);
+        if (n.diameter !== undefined) checkExpr(n.diameter, `${w}.diameter`, known);
+        break;
       case 'cylinder':
         checkExpr(n.diameter, `${w}.diameter`, known);
         checkExpr(n.height, `${w}.height`, known);
+        for (const k of ['diameterTop', 'chamfer', 'rounding'] as const) if (n[k] !== undefined) checkExpr(n[k], `${w}.${k}`, known);
+        if ([n.diameterTop, n.chamfer, n.rounding].filter((x) => x !== undefined).length > 1) errs.push(`${w} (cylinder): diameterTop, chamfer und rounding schließen sich gegenseitig aus`);
         if (n.axis !== undefined && !['x', 'y', 'z'].includes(n.axis as string)) errs.push(`${w}.axis muss x, y oder z sein`);
         if (n.segments !== undefined && !(Number.isInteger(n.segments) && (n.segments as number) >= 8 && (n.segments as number) <= 256)) errs.push(`${w}.segments muss eine ganze Zahl von 8 bis 256 sein`);
         break;
       case 'translate': vec(n.offset, `${w}.offset`); break;
       case 'rotate': vec(n.angles, `${w}.angles`); break;
     }
-    if (['translate', 'rotate', 'union', 'subtract'].includes(t)) {
+    if (['translate', 'rotate', 'union', 'subtract', 'hull'].includes(t)) {
       const ch = n.children;
       if (!Array.isArray(ch) || ch.length === 0) { errs.push(`${w} (${t}): children muss eine nicht leere Liste sein`); return; }
       if (t === 'subtract' && ch.length < 2) errs.push(`${w} (subtract): mindestens 2 Kinder nötig (Grundkörper, dann abzuziehende Körper)`);
@@ -221,15 +259,17 @@ export function defaultValues(doc: ModelDoc): Record<string, number> {
 }
 
 /** Validiert die Antwort der CLI (Hülle + ggf. Modell). */
-export function validateResponse(r: unknown): { ok: true; value: GenerationResponse } | { ok: false; errors: string[] } {
+export function validateResponse(r: unknown, opts: { meshRefs?: string[] } = {}): { ok: true; value: GenerationResponse } | { ok: false; errors: string[] } {
   if (!isObj(r)) return { ok: false, errors: ['Antwort ist kein JSON-Objekt'] };
   if (r.status === 'rueckfrage') {
-    if (!Array.isArray(r.fragen) || r.fragen.length === 0 || !r.fragen.every((f) => typeof f === 'string' && f.trim()))
-      return { ok: false, errors: ['rueckfrage: fragen muss eine nicht leere Liste von Texten sein'] };
+    const okFrage = (f: unknown) => (typeof f === 'string' && f.trim()) ||
+      (isObj(f) && typeof f.frage === 'string' && f.frage.trim() && (f.optionen === undefined || (Array.isArray(f.optionen) && f.optionen.every((o) => typeof o === 'string'))));
+    if (!Array.isArray(r.fragen) || r.fragen.length === 0 || !r.fragen.every(okFrage))
+      return { ok: false, errors: ['rueckfrage: fragen muss eine nicht leere Liste von Texten oder {frage, optionen} sein'] };
     return { ok: true, value: r as GenerationResponse };
   }
   if (r.status === 'modell') {
-    const errors = validateModelDoc(r.modell);
+    const errors = validateModelDoc(r.modell, opts);
     return errors.length ? { ok: false, errors } : { ok: true, value: r as GenerationResponse };
   }
   return { ok: false, errors: ['status muss "modell" oder "rueckfrage" sein'] };

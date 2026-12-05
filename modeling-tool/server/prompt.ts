@@ -1,4 +1,4 @@
-import type { ModelDoc } from '../src/core/model';
+import type { Frage, ModelDoc } from '../src/core/model';
 
 export const FORMAT_SPEC = String.raw`
 Du bist ein Konstruktions-Assistent für funktionale 3D-Druckteile (Halterungen, Winkel, Abstandshalter, kleine Gehäuse).
@@ -11,7 +11,7 @@ Entweder ein Modell:
 {"status":"modell","hinweise":["kurzer deutscher Hinweis", ...],"modell":{...Modellbeschreibung...}}
 
 oder eine Rückfrage, wenn ein fehlendes Maß die Form wesentlich verändert:
-{"status":"rueckfrage","fragen":["konkrete deutsche Frage mit Einheit", ...]}
+{"status":"rueckfrage","fragen":[{"frage":"konkrete deutsche Frage mit Einheit","optionen":["2–4 kurze typische Antworten, z. B. \"3 mm\""]}, ...]}
 
 ## Modellbeschreibung "druckteil-modell" Version 1
 
@@ -39,7 +39,21 @@ Keine Vergleiche, keine Bedingungen, kein JavaScript.
 
 Knoten (nur diese Typen, keine weiteren Felder):
 - {"type":"box","size":[x,y,z],"center":[x,y,z]}                 Quader, center optional (Standard 0,0,0)
+    optional "rounding":r ODER "chamfer":c  Kanten runden/fasen; "edges":"vertical" (Standard, nur senkrechte Kanten,
+    druckfreundlich) oder "all" (alle Kanten)
 - {"type":"cylinder","diameter":d,"height":h,"center":[x,y,z],"axis":"z"}   Zylinder entlang axis x|y|z (Standard z), zentriert auf center
+    optional genau eins von: "diameterTop":d2 (Kegelstumpf), "chamfer":c (beide Stirnkanten gefast), "rounding":r
+- {"type":"mesh","ref":"import1","scale":s,"rotate":[ax,ay,az]}   importiertes Netz (nur wenn unten aufgeführt; nie neu erfinden)
+- {"type":"hull","children":[Knoten,...]}   konvexe Hülle (z. B. Langloch, abgerundete Platte, Übergänge)
+- {"type":"hole","standard":"M3","kind":"durchgang","depth":t,"center":[x,y,z],"direction":"z"}   Normbohrung (nur in subtract verwenden!)
+    standard: M2 | M2.5 | M3 | M4 | M5 | M6 | M8
+    kind: "durchgang" (Durchgangsloch), "kernloch" (Schraube direkt in Kunststoff), "senkkopf" (90°-Senkung),
+          "zylinderkopf" (Senkbohrung für Innensechskant-Kopf), "mutter" (Sechskant-Muttertasche + Durchgang),
+          "einschmelz" (Bohrung für Gewinde-Einschmelzmutter)
+    optional "diameter":d  eigener Schaftdurchmesser statt Normwert (nur wenn der Nutzer ein Maß nennt; Kopf/Mutter bleiben Norm)
+    center: Mittelpunkt auf der Oberfläche, an der Kopf/Mutter/Öffnung liegt. direction: Richtung, in die diese
+    Öffnung zeigt (z | -z | x | -x | y | -y, Standard z = Öffnung oben). Die Bohrung geht depth mm in die Gegenrichtung.
+    Durchmesser, Kopf- und Mutternmaße inkl. Druckzugabe kommen aus einer Normtabelle; du gibst sie NICHT selbst an.
 - {"type":"translate","offset":[x,y,z],"children":[Knoten,...]}
 - {"type":"rotate","angles":[ax,ay,az],"children":[Knoten,...]}   Grad, um den Ursprung
 - {"type":"union","children":[Knoten,...]}
@@ -58,7 +72,13 @@ Jeder Knoten darf zusätzlich "label":"Deutsche Beschreibung" haben (empfohlen).
   werden über Ausdrücke an die tatsächliche Außenkante gekoppelt und überlappen den Grundkörper um 0.01 mm, damit sie verbunden bleiben.
 - Abzuziehende Körper (Bohrungen, Ausschnitte) ragen an offenen Seiten mindestens 1 mm über die Oberfläche hinaus.
 - Lege "constraints" an, die unsinnige Kombinationen verhindern (z. B. Bohrung größer als Lasche, Restwand < 0.8 mm).
-- Langloch = union aus einem box-Mittelstück (Länge = Gesamtlänge - Breite) und zwei Zylindern an dessen Enden.
+- Langloch = hull aus zwei Zylindern an den Enden (Mittenabstand = Gesamtlänge - Breite).
+- Nennt der Nutzer eine Schraubengröße (z. B. „für M4“, „M3-Senkkopf“, „Einschmelzmutter M3“), verwende einen hole-Knoten
+  mit passendem kind statt eines selbst bemessenen Zylinders. Nennt er einen Bohrungsdurchmesser in mm, nimm einen Zylinder
+  mit diesem Durchmesser als Parameter.
+- Die Schraubengröße ist kein Zahlenparameter; ein Wechsel (z. B. M3 → M4) ist eine Änderung per Folgeprompt.
+- Abgerundete Ecken an Platten und Gehäusen: box mit "rounding" (edges "vertical"). Fasen an der Unterkante vermeiden
+  „Elefantenfuß“; unten keine Rundung mit edges "all" bei großen Radien (Überhang).
 - Rückfrage nur, wenn ein fehlendes Maß die Form wesentlich verändert UND der Nutzer nicht ausdrücklich Vorschlagswerte
   bzw. einen ersten Entwurf erlaubt hat. Kleinigkeiten (Randabstände, Laschenmaße, wenn erlaubt) schlägst du mit source "vorschlag" vor.
 - Halte das Modell überschaubar (höchstens ca. 60 Knoten).
@@ -94,27 +114,45 @@ export interface GenerateRequest {
   model?: ModelDoc;
   values?: Record<string, number>;
   /** Verlauf einer laufenden Rückfrage: ursprünglicher Wunsch + Fragen */
-  clarification?: { originalPrompt: string; questions: string[] };
+  clarification?: { originalPrompt: string; questions: Frage[] };
   /** Nutzer erlaubt ausdrücklich Vorschlagswerte statt Rückfragen */
   allowSuggestions?: boolean;
+  /** Parameter-IDs, deren Wert Claude nicht ändern darf */
+  locked?: string[];
+  /** Bild (data:-URL) als zusätzliche Eingabe */
+  image?: string;
+  /** Importierte Netze im Modell (nur Kenndaten, keine Dreiecke) */
+  meshes?: Record<string, { name: string; size: [number, number, number]; triangles: number; closed: boolean }>;
 }
 
-export function buildPrompt(req: GenerateRequest): string {
-  const parts = [FORMAT_SPEC, '', '## Aufgabe'];
+export interface Tolerances { fit: number; loose: number; screw: number; nozzle: number }
+
+export function buildPrompt(req: GenerateRequest, tol?: Tolerances | null): string {
+  const parts = [FORMAT_SPEC];
+  if (tol) parts.push('', '## Toleranzprofil des Nutzers', `Wenn der Nutzer kein Spiel nennt, verwende: Passung (spielfrei steckbar) ${tol.fit} mm pro Seite, lose Passung ${tol.loose} mm pro Seite, Schrauben-Durchgangsloch Nenndurchmesser + ${tol.screw} mm. Düse ${tol.nozzle} mm: Wände möglichst als Vielfaches davon, mindestens ${2 * tol.nozzle} mm. Solche ergänzten Werte sind source "vorschlag".`);
+  parts.push('', '## Aufgabe');
   if (req.model) {
     const current = { ...req.model, parameters: req.model.parameters.map((p) => ({ ...p, value: req.values?.[p.id] ?? p.value })) };
     parts.push('Ändere das folgende bestehende Modell gemäß dem Änderungswunsch des Nutzers.');
     parts.push('', 'Aktuelle Modellbeschreibung (Parameterwerte = zuletzt eingestellte Werte):', JSON.stringify(current));
     parts.push('', 'Zuletzt eingestellte Parameterwerte:', current.parameters.map((p) => `- ${p.id} (${p.label}): ${p.value} ${p.unit}`.trimEnd()).join('\n'));
+    if (req.meshes && Object.keys(req.meshes).length) {
+      parts.push('', 'Importierte Netze (fester Grundkörper, Form unbekannt außer der Hüllbox; ungeskaliert, ungedreht, mittig auf z = 0):');
+      for (const [k, m] of Object.entries(req.meshes)) parts.push(`- ${k}: „${m.name}“, ${m.size.map((x) => Math.round(x * 100) / 100).join(' × ')} mm (X × Y × Z), ${m.triangles} Dreiecke${m.closed ? '' : ', Netz NICHT geschlossen – Bohrungen/Booleans unsicher'}`);
+      parts.push('Behalte jeden mesh-Knoten mit seinem ref bei. Du kannst ihn skalieren/drehen (Parameter), Elemente anbauen (union) oder abziehen (subtract).',
+        'Positionen von Anbauten/Bohrungen beziehen sich auf die Hüllbox; das Netz liegt nach Skalierung und Drehung wieder mittig auf z = 0. Du kannst die Form des Netzes selbst nicht parametrisch ändern; sag das in "hinweise", wenn es gewünscht ist.');
+    }
+    if (req.locked?.length) parts.push('', `GESPERRTE Parameter (ID und Wert unbedingt unverändert lassen): ${req.locked.join(', ')}`);
     parts.push('', `Änderungswunsch: ${req.prompt}`);
   } else if (req.clarification) {
     parts.push('Erstelle ein neues Modell.');
     parts.push('', `Ursprünglicher Wunsch: ${req.clarification.originalPrompt}`);
-    parts.push('', 'Deine Rückfragen:', req.clarification.questions.map((q) => `- ${q}`).join('\n'));
+    parts.push('', 'Deine Rückfragen:', req.clarification.questions.map((q) => `- ${typeof q === 'string' ? q : q.frage}`).join('\n'));
     parts.push('', `Antwort des Nutzers: ${req.prompt}`);
   } else {
     parts.push('Erstelle ein neues Modell.', '', `Wunsch des Nutzers: ${req.prompt}`);
   }
+  if (req.image) parts.push('', 'Der Nutzer hat ein Bild beigefügt (Skizze, Foto oder Zeichnung). Übernimm daraus Form und Anordnung; Maße, die im Bild lesbar beschriftet sind, gelten als "angegeben". Maße, die du nur schätzt, sind "vorschlag" und werden in "hinweise" erwähnt.');
   if (req.allowSuggestions) parts.push('', 'Der Nutzer wünscht ausdrücklich einen ersten Entwurf: stelle keine Rückfrage, sondern ergänze fehlende Maße als sichtbare Vorschlagswerte (source "vorschlag").');
   parts.push('', 'Antworte jetzt nur mit dem JSON-Objekt.');
   return parts.join('\n');
