@@ -49,6 +49,7 @@ export type GeoNode =
   | { type: 'box'; size: Vec3; center?: Vec3; rounding?: Value; chamfer?: Value; edges?: 'vertical' | 'all'; label?: string }
   | { type: 'cylinder'; diameter: Value; height: Value; center?: Vec3; axis?: 'x' | 'y' | 'z'; segments?: number; diameterTop?: Value; chamfer?: Value; rounding?: Value; label?: string }
   | { type: 'hull'; children: GeoNode[]; label?: string }
+  | { type: 'mesh'; ref: string; scale?: Value; rotate?: Vec3; label?: string }
   | { type: 'hole'; standard: HoleStandard; kind: HoleKind; depth: Value; center?: Vec3; direction?: HoleDirection; label?: string }
   | { type: 'translate'; offset: Vec3; children: GeoNode[]; label?: string }
   | { type: 'rotate'; angles: Vec3; children: GeoNode[]; label?: string }
@@ -84,6 +85,7 @@ const NODE_KEYS: Record<string, string[]> = {
   box: ['type', 'size', 'center', 'rounding', 'chamfer', 'edges', 'label'],
   cylinder: ['type', 'diameter', 'height', 'center', 'axis', 'segments', 'diameterTop', 'chamfer', 'rounding', 'label'],
   hull: ['type', 'children', 'label'],
+  mesh: ['type', 'ref', 'scale', 'rotate', 'label'],
   hole: ['type', 'standard', 'kind', 'depth', 'center', 'direction', 'label'],
   translate: ['type', 'offset', 'children', 'label'],
   rotate: ['type', 'angles', 'children', 'label'],
@@ -97,7 +99,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
  * Prüft Struktur, IDs, Ausdrücke und Referenzen. Gibt eine Liste deutscher Fehlermeldungen zurück
  * (leer = gültig). Wertebereiche und Geometrie werden erst in evaluateModel geprüft.
  */
-export function validateModelDoc(doc: unknown): string[] {
+export function validateModelDoc(doc: unknown, opts: { meshRefs?: string[] } = {}): string[] {
   const errs: string[] = [];
   if (!isObj(doc)) return ['Modellbeschreibung ist kein JSON-Objekt'];
   if (doc.format !== MODEL_FORMAT) errs.push(`format muss "${MODEL_FORMAT}" sein`);
@@ -188,6 +190,12 @@ export function validateModelDoc(doc: unknown): string[] {
         if (n.rounding !== undefined && n.chamfer !== undefined) errs.push(`${w} (box): rounding und chamfer nicht gleichzeitig`);
         if (n.edges !== undefined && !['vertical', 'all'].includes(n.edges as string)) errs.push(`${w}.edges muss "vertical" oder "all" sein`);
         break;
+      case 'mesh':
+        if (typeof n.ref !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(n.ref)) errs.push(`${w}.ref muss die Kennung eines importierten Netzes sein`);
+        else if (opts.meshRefs && !opts.meshRefs.includes(n.ref)) errs.push(`${w}.ref "${n.ref}" ist kein importiertes Netz (vorhanden: ${opts.meshRefs.join(', ') || 'keins'})`);
+        if (n.scale !== undefined) checkExpr(n.scale, `${w}.scale`, known);
+        if (n.rotate !== undefined) vec(n.rotate, `${w}.rotate`);
+        break;
       case 'hole':
         if (!HOLE_STANDARDS.includes(n.standard as HoleStandard)) errs.push(`${w}.standard muss eines von ${HOLE_STANDARDS.join(', ')} sein`);
         if (!HOLE_KINDS.includes(n.kind as HoleKind)) errs.push(`${w}.kind muss eines von ${HOLE_KINDS.join(', ')} sein`);
@@ -250,7 +258,7 @@ export function defaultValues(doc: ModelDoc): Record<string, number> {
 }
 
 /** Validiert die Antwort der CLI (Hülle + ggf. Modell). */
-export function validateResponse(r: unknown): { ok: true; value: GenerationResponse } | { ok: false; errors: string[] } {
+export function validateResponse(r: unknown, opts: { meshRefs?: string[] } = {}): { ok: true; value: GenerationResponse } | { ok: false; errors: string[] } {
   if (!isObj(r)) return { ok: false, errors: ['Antwort ist kein JSON-Objekt'] };
   if (r.status === 'rueckfrage') {
     const okFrage = (f: unknown) => (typeof f === 'string' && f.trim()) ||
@@ -260,7 +268,7 @@ export function validateResponse(r: unknown): { ok: true; value: GenerationRespo
     return { ok: true, value: r as GenerationResponse };
   }
   if (r.status === 'modell') {
-    const errors = validateModelDoc(r.modell);
+    const errors = validateModelDoc(r.modell, opts);
     return errors.length ? { ok: false, errors } : { ok: true, value: r as GenerationResponse };
   }
   return { ok: false, errors: ['status muss "modell" oder "rueckfrage" sein'] };

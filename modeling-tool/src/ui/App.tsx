@@ -2,24 +2,33 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { runChecks, type PrintCheck } from '../core/checks';
 import { diffParams } from '../core/diff';
 import { formatGermanNumber } from '../core/expr';
-import { evaluateModel, triangulate, type EvalSuccess } from '../core/geometry';
 import { defaultValues, type Frage, type ModelDoc } from '../core/model';
 import { makeProject, parseProject } from '../core/project';
 import { trianglesToStl } from '../core/stl';
 import { trianglesTo3mf } from '../core/threemf';
 import { Gallery, type Template } from './Gallery';
+import { compute as computeGeo, readStep, usesMesh, type Computed } from './geomClient';
+import { SLOW_TRIANGLES, decodeMesh, detectFormat, encodeMesh, finishMesh, importModel, occtToTriangles, parseObj, parseStl, type ImportedMesh, type StoredMesh } from '../core/importers';
 import { ApiError, backendStatus, generateModel, getSettings, loadAutosave, putSettings, storeAutosave, type AppSettings } from './api';
 import { Assistant, type ChatEntry } from './Assistant';
 import { Icon } from './icons';
 import { Inspector } from './Inspector';
+import { Palette } from './Palette';
+import { PALETTE, elementGroups, placeElement, removeElement } from '../core/place';
+import type { HoleStandard } from '../core/model';
 import { baseName, desktop, fileName, isDesktop, openProjectDialog, saveAs, type RecentFile } from './platform';
 import { SettingsDialog, type CliStatus } from './Settings';
-import { Viewer, type Measurement, type ViewerHandle, type ViewName } from './Viewer';
+import { Viewer, type Measurement, type PlaceHit, type ViewerHandle, type ViewName } from './Viewer';
 
-interface Shown { model: ModelDoc; values: Record<string, number>; result: EvalSuccess; triangles: Float32Array }
-interface Snap { model: ModelDoc; values: Record<string, number>; locked: string[] }
+interface Shown { model: ModelDoc; values: Record<string, number>; result: Computed; triangles: Float32Array }
+type Assets = Record<string, ImportedMesh>;
+interface Snap { model: ModelDoc; values: Record<string, number>; locked: string[]; assets: Assets }
+const encCache = new WeakMap<ImportedMesh, StoredMesh>();
+const enc = (m: ImportedMesh) => { let e = encCache.get(m); if (!e) { e = encodeMesh(m); encCache.set(m, e); } return e; };
+const trisOf = (a: Assets) => Object.fromEntries(Object.entries(a).map(([k, m]) => [k, m.triangles]));
 
 const fmt = (n: number) => formatGermanNumber(n, 2);
+const fmtN = (n: number) => formatGermanNumber(n, 1);
 /** Verkleinert große Bilder (max. 1568 px Kantenlänge, wie von Claude empfohlen) und hält sie unter ~1,5 MB. */
 function shrinkImage(dataUrl: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -73,8 +82,18 @@ export function App() {
   const [image, setImage] = useState<{ name: string; dataUrl: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [computeMs, setComputeMs] = useState<number | null>(null);
+  const [computing, setComputing] = useState(false);
+  const [assets, setAssetsState] = useState<Assets>({});
+  const assetsRef = useRef<Assets>({});
+  const setAssets = (a: Assets) => { assetsRef.current = a; setAssetsState(a); };
+  const lastResult = useRef<Computed | null>(null);
+  const reqId = useRef(0);
   const [showGallery, setShowGallery] = useState(false);
   const [measure, setMeasure] = useState(false);
+  const [rightTab, setRightTab] = useState<'parameter' | 'elemente'>('parameter');
+  const [standard, setStandard] = useState<HoleStandard>('M3');
+  const [armed, setArmed] = useState<string | null>(null);
+  const [focusGroup, setFocusGroup] = useState<string | null>(null);
   const [measurement, setMeasurement] = useState<Measurement | null>(null);
   const [showExport, setShowExport] = useState(false);
   const [compare, setCompare] = useState<{ triangles: Float32Array; label: string } | null>(null);
@@ -107,19 +126,25 @@ export function App() {
   useEffect(() => { if (!shown) { setCompare(null); setClip(null); setMeasure(false); } }, [shown]);
 
   // ---------- Geometrie ----------
-  const compute = (m: ModelDoc, v: Record<string, number>) => {
+  const compute = async (m: ModelDoc, v: Record<string, number>, a: Assets = assetsRef.current) => {
     const t0 = performance.now();
-    const r = evaluateModel(m, v);
-    if (!r.ok) return r;
-    const triangles = triangulate(r.geom);
-    setComputeMs(Math.round(performance.now() - t0));
-    return { ...r, triangles };
+    const slow = usesMesh(m);
+    if (slow) setComputing(true);
+    try {
+      const r = await computeGeo(m, v, trisOf(a));
+      if (r.ok) setComputeMs(Math.round(performance.now() - t0));
+      return r;
+    } finally { if (slow) setComputing(false); }
   };
 
   /** Modell + Werte übernehmen. Gibt Fehlerliste zurück, wenn nicht berechenbar. */
-  const adopt = (m: ModelDoc, v: Record<string, number>, opts: { fit?: boolean; lockedIds?: string[] } = {}): string[] | null => {
-    const r = compute(m, v);
+  const adopt = async (m: ModelDoc, v: Record<string, number>, opts: { fit?: boolean; lockedIds?: string[]; assets?: Assets } = {}): Promise<string[] | null> => {
+    const id = ++reqId.current;
+    const r = await compute(m, v, opts.assets ?? assetsRef.current);
     if (!r.ok) return r.errors;
+    if (id !== reqId.current) return null; // inzwischen überholt
+    lastResult.current = r;
+    if (opts.assets) setAssets(opts.assets);
     setModel(m); setValues(v); setUnreadable(new Set()); setParamErrors([]);
     setShown({ model: m, values: v, result: r, triangles: r.triangles });
     setFieldKey((k) => k + 1);
@@ -128,9 +153,9 @@ export function App() {
     return null;
   };
 
-  const snap = (): Snap | null => (shown ? { model: shown.model, values: shown.values, locked: [...locked] } : null);
+  const snap = (): Snap | null => (shown ? { model: shown.model, values: shown.values, locked: [...locked], assets: assetsRef.current } : null);
   const pushUndo = (s: Snap | null = snap()) => { if (!s) return; undoStack.current.push(s); if (undoStack.current.length > 100) undoStack.current.shift(); redoStack.current = []; forceHist((x) => x + 1); };
-  const restore = (s: Snap) => { adopt(s.model, s.values, { lockedIds: s.locked }); setSaveState('ungesichert'); };
+  const restore = (s: Snap) => { void adopt(s.model, s.values, { lockedIds: s.locked, assets: s.assets }); setSaveState('ungesichert'); };
   const undo = () => { const s = undoStack.current.pop(); const cur = snap(); if (!s || !cur) return; redoStack.current.push(cur); restore(s); forceHist((x) => x + 1); };
   const redo = () => { const s = redoStack.current.pop(); const cur = snap(); if (!s || !cur) return; undoStack.current.push(cur); restore(s); forceHist((x) => x + 1); };
 
@@ -148,21 +173,24 @@ export function App() {
     const next = { ...values, [id]: v };
     setValues(next);
     window.clearTimeout(recomputeTimer.current);
-    recomputeTimer.current = window.setTimeout(() => {
-      const r = compute(model, next);
+    recomputeTimer.current = window.setTimeout(async () => {
+      const rid = ++reqId.current;
+      const r = await compute(model, next);
+      if (rid !== reqId.current) return; // neuere Eingabe unterwegs
       if (r.ok) {
+        lastResult.current = r;
         setShown({ model, values: next, result: r, triangles: r.triangles }); setParamErrors([]); setSaveState('ungesichert');
         const changedDerived = new Set(r.derived.filter((d) => shown && Math.abs((shown.result.scope[d.id] ?? NaN) - d.value) > 1e-9).map((d) => d.id));
         if (changedDerived.size) { setHighlight(changedDerived); window.setTimeout(() => setHighlight(new Set()), 1200); }
       } else setParamErrors(r.errors);
-    }, 50);
+    }, usesMesh(model) ? 250 : 50);
   };
   const resetParam = (id: string) => { const p = model?.parameters.find((x) => x.id === id); if (p) { onParam(id, p.value); setFieldKey((k) => k + 1); } };
   const acceptSuggestion = (id: string) => {
     if (!shown) return;
     pushUndo();
     const m = { ...shown.model, parameters: shown.model.parameters.map((p) => (p.id === id ? { ...p, source: 'angegeben' as const, value: values[id] ?? p.value } : p)) };
-    adopt(m, values);
+    void adopt(m, values);
     setSaveState('ungesichert');
   };
   const toggleLock = (id: string) => { setLocked((l) => { const n = new Set(l); if (n.has(id)) n.delete(id); else n.add(id); return n; }); setSaveState('ungesichert'); };
@@ -182,7 +210,7 @@ export function App() {
     const isChange = !!shown && mode === 'aendern' && !question;
     const before = snap();
     const body = isChange
-      ? { prompt: text, model: shown!.model, values: shown!.values, locked: [...locked], image: image?.dataUrl }
+      ? { prompt: text, model: shown!.model, values: shown!.values, locked: [...locked], image: image?.dataUrl, meshes: meshInfo(shown!.model) }
       : question
         ? { prompt: text || 'Bitte fehlende Maße als Vorschlagswerte ergänzen.', clarification: question, allowSuggestions: opts.allowSuggestions, image: image?.dataUrl }
         : { prompt: text, allowSuggestions: opts.allowSuggestions, image: image?.dataUrl };
@@ -206,7 +234,7 @@ export function App() {
       const keptLocked: string[] = [];
       if (isChange) for (const id of locked) if (id in v && Math.abs(v[id] - shown!.values[id]) > 1e-9) { v = { ...v, [id]: shown!.values[id] }; keptLocked.push(id); }
       if (keptLocked.length) m = { ...m, parameters: m.parameters.map((p) => (keptLocked.includes(p.id) ? { ...p, value: shown!.values[p.id] } : p)) };
-      const errs = adopt(m, v, { fit: !isChange, lockedIds: isChange ? [...locked] : [] });
+      const errs = await adopt(m, v, { fit: !isChange, lockedIds: isChange ? [...locked] : [], ...(isChange ? {} : { assets: {} }) });
       if (errs) {
         setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: 'Das neue Modell lässt sich nicht berechnen. Die Vorschau zeigt weiter den letzten gültigen Stand.', details: errs }]);
         return;
@@ -215,11 +243,11 @@ export function App() {
       if (before) snapshots.current.set(sid, before);
       if (before) pushUndo(before);
       const d = isChange ? diffParams(before!.model, before!.values, m) : null;
-      const r = evaluateModel(m, v);
+      const r = lastResult.current;
       const hints = [...(response.hinweise ?? []), ...(keptLocked.length ? [`Gesperrt und beibehalten: ${keptLocked.map((id) => m.parameters.find((p) => p.id === id)?.label).join(', ')}`] : [])];
       setChat((c) => [...c, {
         id: nid(), role: 'assistant', kind: 'model', title: m.name, durationMs: Date.now() - t0, isNew: !isChange,
-        params: m.parameters.length, suggestions: m.parameters.filter((p) => p.source === 'vorschlag').length, bodies: r.ok ? r.bodies : 0,
+        params: m.parameters.length, suggestions: m.parameters.filter((p) => p.source === 'vorschlag').length, bodies: r?.bodies ?? 0,
         hints, diff: d?.entries, unchanged: d?.unchanged, snapshot: before ? sid : undefined,
       }]);
       if (!isChange) { setTitle(m.name); setProjectPath(null); }
@@ -232,17 +260,26 @@ export function App() {
   };
 
   // ---------- Dateien ----------
-  const project = () => shown && makeProject(shown.model, shown.values, [], { title, locked: [...locked], chat: chat.map((c) => ('snapshot' in c ? { ...c, snapshot: undefined } : c)) });
+  const usedAssets = (m: ModelDoc) => Object.fromEntries(Object.entries(assetsRef.current).filter(([k]) => JSON.stringify(m.geometry).includes(`"ref":"${k}"`)));
+  const meshInfo = (m: ModelDoc) => { const a = usedAssets(m); return Object.keys(a).length ? Object.fromEntries(Object.entries(a).map(([k, x]) => [k, { name: x.name, size: x.info.size, triangles: x.info.triangles, closed: x.info.closed }])) : undefined; };
+  const project = () => {
+    if (!shown) return null;
+    const a = usedAssets(shown.model);
+    return makeProject(shown.model, shown.values, [], { title, locked: [...locked], chat: chat.map((c) => ('snapshot' in c ? { ...c, snapshot: undefined } : c)), ...(Object.keys(a).length ? { assets: Object.fromEntries(Object.entries(a).map(([k, m]) => [k, enc(m)])) } : {}) });
+  };
   const save = async (as = false) => {
     const p = project(); if (!p) return;
     const target = await saveAs(`${fileName(title)}.json`, JSON.stringify(p, null, 2), 'json', as ? undefined : projectPath ?? undefined);
     if (target) { if (isDesktop) setProjectPath(target); setSaveState('gesichert'); notify(`Gespeichert: ${baseName(target)}`); desktop?.recent().then(setRecent); }
   };
-  const loadProjectText = (path: string, text: string, quiet = false) => {
+  const loadProjectText = async (path: string, text: string, quiet = false) => {
     const p = parseProject(text);
     if (!p.ok) { setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `„${baseName(path)}“ konnte nicht geöffnet werden.`, details: p.errors }]); return false; }
     const before = snap();
-    const errs = adopt(p.project.model, p.project.values, { fit: true, lockedIds: p.project.locked ?? [] });
+    let a: Assets = {};
+    try { a = Object.fromEntries(Object.entries(p.project.assets ?? {}).map(([k, x]) => [k, decodeMesh(x)])); }
+    catch (e) { setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `„${baseName(path)}“: ${(e as Error).message}`, details: [] }]); return false; }
+    const errs = await adopt(p.project.model, p.project.values, { fit: true, lockedIds: p.project.locked ?? [], assets: a });
     if (errs) { setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `„${baseName(path)}“ enthält eine nicht berechenbare Geometrie.`, details: errs }]); return false; }
     if (before) pushUndo(before);
     setTitle(p.project.title || p.project.model.name);
@@ -281,24 +318,91 @@ export function App() {
     if (err) notify(`Slicer konnte nicht gestartet werden: ${err}`);
     else notify(slicer ? `An ${baseName(slicer).replace(/\.exe$/i, '')} übergeben` : 'Mit dem Standardprogramm für 3MF geöffnet');
   };
-  const pickTemplate = (t: Template) => {
+  const [importing, setImporting] = useState<string | null>(null);
+  const importFile = async (f: File) => {
+    const fmt = detectFormat(f.name);
+    if (!fmt) { notify('Unterstützt werden STL, OBJ und STEP (.stp/.step).'); return; }
+    if (f.size > 150 * 1024 * 1024) { notify('Die Datei ist größer als 150 MB.'); return; }
+    setImporting(f.name);
+    try {
+      const buf = await f.arrayBuffer();
+      const tris = fmt === 'stl' ? parseStl(buf) : fmt === 'obj' ? parseObj(new TextDecoder().decode(buf)) : occtToTriangles(await readStep(buf) as Parameters<typeof occtToTriangles>[0]);
+      const name = f.name.replace(/\.[^.]+$/, '');
+      const mesh = finishMesh(tris, name, fmt);
+      const doc = importModel(mesh);
+      const before = snap();
+      const errs = await adopt(doc, defaultValues(doc), { fit: true, lockedIds: [], assets: { import1: mesh } });
+      if (errs) throw new Error(errs[0]);
+      if (before) pushUndo(before);
+      setTitle(name); setProjectPath(null); setQuestion(null); setMode('aendern'); setSaveState('ungesichert');
+      const i = mesh.info;
+      const notes = [
+        `${fmtN(i.size[0])} × ${fmtN(i.size[1])} × ${fmtN(i.size[2])} mm, ${i.triangles.toLocaleString('de-DE')} Dreiecke.`,
+        i.closed ? 'Das Netz ist geschlossen: Bohrungen und Anbauten funktionieren.' : `Achtung: Das Netz ist nicht geschlossen (${i.openEdges} offene, ${i.nonManifoldEdges} mehrfach genutzte Kanten). Anzeige und Export gehen, Bohrungen können fehlschlagen.`,
+        ...(i.triangles > SLOW_TRIANGLES ? ['Sehr feines Netz: Bohrungen und Anbauten können einige Sekunden dauern.'] : []),
+        'Die Form selbst ist fest. Skalieren und Drehen geht rechts; Elemente kannst du per Drag & Drop oder Prompt hinzufügen.',
+      ];
+      setChat([{ id: nid(), role: 'assistant', kind: 'info', text: `„${f.name}“ importiert. ${notes.join(' ')}` }]);
+    } catch (e) {
+      setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `„${f.name}“ konnte nicht importiert werden.`, details: [(e as Error).message] }]);
+    } finally { setImporting(null); }
+  };
+  const pickImport = () => {
+    const input = document.createElement('input'); input.type = 'file'; input.accept = '.stl,.obj,.stp,.step';
+    input.onchange = () => { const f = input.files?.[0]; if (f) void importFile(f); };
+    input.click();
+  };
+  const pickTemplate = async (t: Template) => {
     setShowGallery(false);
     const before = snap();
-    const errs = adopt(t.model, defaultValues(t.model), { fit: true, lockedIds: [] });
+    const errs = await adopt(t.model, defaultValues(t.model), { fit: true, lockedIds: [], assets: {} });
     if (errs) { notify('Vorlage konnte nicht berechnet werden.'); return; }
     if (before) pushUndo(before);
     setTitle(t.name); setProjectPath(null); setQuestion(null); setMode('aendern'); setSaveState('ungesichert');
     setChat([{ id: nid(), role: 'assistant', kind: 'info', text: `Vorlage „${t.name}“ geladen. Ändere die Maße rechts oder beschreibe eine konstruktive Änderung.` }]);
   };
-  const startCompare = (sid: number) => {
+  const onPlace = async (hit: PlaceHit, itemId: string) => {
+    const item = PALETTE.find((x) => x.id === itemId);
+    if (!shown || !item) return;
+    if (hit.normal.every((x) => x === 0)) { notify('Das Element muss auf dem Bauteil abgelegt werden.'); return; }
+    if (stale) { notify('Erst ungültige Maße korrigieren, dann Elemente hinzufügen.'); return; }
+    const res = placeElement(shown.model, shown.values, shown.result.scope, hit, item.spec, standard);
+    if ('error' in res) { notify(res.error); return; }
+    const before = snap();
+    const errs = await adopt(res.model, res.values);
+    if (errs) { notify(`Element lässt sich hier nicht berechnen: ${errs[0]}`); return; }
+    if (before) pushUndo(before);
+    setArmed(null); setSaveState('ungesichert');
+    setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'info', text: `Hinzugefügt: ${res.message}. Position und Maße stehen rechts unter „${res.group}“.` }]);
+    setRightTab('parameter'); setFocusGroup(res.group);
+    setHighlight(new Set(res.newIds)); window.setTimeout(() => setHighlight(new Set()), 1500);
+  };
+  const removeGroup = async (g: string) => {
+    if (!shown) return;
+    const before = snap();
+    const m = removeElement(shown.model, g);
+    const v = Object.fromEntries(Object.entries(shown.values).filter(([id]) => m.parameters.some((p) => p.id === id)));
+    const errs = await adopt(m, v);
+    if (errs) { notify(errs[0]); return; }
+    if (before) pushUndo(before);
+    setSaveState('ungesichert'); notify(`„${g}“ entfernt`);
+  };
+  const removable = useMemo(() => (model ? elementGroups(model) : new Set<string>()), [model]);
+  const tabs = (
+    <div className="tabs" role="tablist">
+      <button role="tab" aria-selected={rightTab === 'parameter'} className={rightTab === 'parameter' ? 'on' : ''} onClick={() => setRightTab('parameter')}>Parameter</button>
+      <button role="tab" aria-selected={rightTab === 'elemente'} className={rightTab === 'elemente' ? 'on' : ''} onClick={() => setRightTab('elemente')} data-testid="tab-elemente">Elemente</button>
+    </div>
+  );
+  const startCompare = async (sid: number) => {
     const s = snapshots.current.get(sid); if (!s) return;
-    const r = evaluateModel(s.model, s.values);
+    const r = await computeGeo(s.model, s.values, trisOf(s.assets));
     if (!r.ok) { notify('Der frühere Stand lässt sich nicht mehr berechnen.'); return; }
-    setCompare({ triangles: triangulate(r.geom), label: s.model.name });
+    setCompare({ triangles: r.triangles, label: s.model.name });
   };
   const newProject = () => {
     if (shown) pushUndo();
-    setModel(null); setShown(null); setValues({}); setChat([]); setQuestion(null); setTitle('Neues Projekt'); setProjectPath(null); setLocked(new Set()); setSaveState('leer'); setMode('neu');
+    setModel(null); setShown(null); setValues({}); setAssets({}); setChat([]); setQuestion(null); setTitle('Neues Projekt'); setProjectPath(null); setLocked(new Set()); setSaveState('leer'); setMode('neu');
   };
   const takeImage = async (name: string, dataUrl: string) => {
     try { setImage({ name, dataUrl: await shrinkImage(dataUrl) }); }
@@ -320,6 +424,7 @@ export function App() {
       e.preventDefault();
       if (f.type.startsWith('image/')) readFile(f);
       else if (/\.json$/i.test(f.name)) f.text().then((t) => loadProjectText(f.name, t, true));
+      else if (detectFormat(f.name)) void importFile(f);
     };
     const onOver = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
     window.addEventListener('paste', onPaste); window.addEventListener('drop', onDrop); window.addEventListener('dragover', onOver);
@@ -332,7 +437,7 @@ export function App() {
     restoredRef.current = true;
     loadAutosave().then((t) => {
       if (!t) return;
-      try { const j = JSON.parse(t); if (loadProjectText('Automatische Sicherung', t, true)) { setProjectPath(j.path ?? null); setSaveState(j.saveState ?? 'ungesichert'); } } catch { /* ignorieren */ }
+      try { const j = JSON.parse(t); loadProjectText('Automatische Sicherung', t, true).then((ok) => { if (ok) { setProjectPath(j.path ?? null); setSaveState(j.saveState ?? 'ungesichert'); } }); } catch { /* ignorieren */ }
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -356,7 +461,7 @@ export function App() {
         else if (k === 'n') { e.preventDefault(); newProject(); }
         return;
       }
-      if (k === 'escape') { if (measure) setMeasure(false); else if (compare) setCompare(null); else if (clip) setClip(null); return; }
+      if (k === 'escape') { if (armed) setArmed(null); else if (measure) setMeasure(false); else if (compare) setCompare(null); else if (clip) setClip(null); return; }
       if (typing) return;
       if (k === 'm') setMeasure((m) => !m);
       if (k === 'f') setView('iso');
@@ -402,6 +507,7 @@ export function App() {
             </div>
           )}
         </div>
+        <button className="btn ghost" title="STL, OBJ oder STEP importieren (auch per Ziehen ins Fenster)" onClick={pickImport} data-testid="import"><Icon name="down" />Importieren</button>
         <button className="btn ghost" title="Speichern (Strg+S), Speichern unter (Strg+Umschalt+S)" onClick={() => save()} disabled={!shown}><Icon name="save" />Speichern</button>
         <div className="dropdown">
           <button className="btn primary" title="STL exportieren (Strg+E)" onClick={exportStl} disabled={!shown}><Icon name="down" />STL exportieren</button>
@@ -428,7 +534,7 @@ export function App() {
           onOpenSettings={() => setShowSettings(true)} />
 
         <main className="view">
-          <Viewer ref={viewer} triangles={shown?.triangles ?? null} bbox={shown?.result.bbox ?? null} fitKey={fitKey} stale={stale} dark={dark} showDims={showDims && !clip} showEdges={showEdges} showGrid={showGrid} ghost={compare?.triangles ?? null} clip={clip} measure={measure} onMeasure={setMeasurement} />
+          <Viewer ref={viewer} triangles={shown?.triangles ?? null} bbox={shown?.result.bbox ?? null} fitKey={fitKey} stale={stale} dark={dark} showDims={showDims && !clip} showEdges={showEdges} showGrid={showGrid} ghost={compare?.triangles ?? null} clip={clip} measure={measure && !armed} onMeasure={setMeasurement} placing={armed} onPlace={onPlace} />
           <div className="float card views">
             {([['iso', 'cube', 'Iso'], ['top', 'top', 'Oben'], ['front', 'front', 'Vorne'], ['side', 'side', 'Seite']] as const).map(([v, ic, l]) => (
               <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)} title={`${l} (${['iso', 'top', 'front', 'side'].indexOf(v) + 1})`}><Icon name={ic} />{l}</button>
@@ -463,7 +569,13 @@ export function App() {
               <button className="btn ghost icon" title="Schnitt beenden" onClick={() => setClip(null)}><Icon name="x" /></button>
             </div>
           )}
-          {shown && measure && (
+          {shown && armed && (
+            <div className="float card measurebar" data-testid="placebar">
+              <span>Fläche anklicken für <b>{PALETTE.find((x) => x.id === armed)?.label}{PALETTE.find((x) => x.id === armed)?.spec.kind === 'hole' ? ` ${standard}` : ''}</b></span>
+              <button className="btn ghost icon" title="Abbrechen (Esc)" onClick={() => setArmed(null)}><Icon name="x" /></button>
+            </div>
+          )}
+          {shown && measure && !armed && (
             <div className="float card measurebar" data-testid="measurebar">
               {!measurement ? <span>Ersten Punkt anklicken</span>
                 : !measurement.b ? <span>Zweiten Punkt anklicken</span>
@@ -493,14 +605,17 @@ export function App() {
               <p className="small">Linke Maustaste drehen · Rechte Maustaste verschieben · Mausrad zoomen</p>
             </div>
           )}
+          {(computing || importing) && <div className="float card computing" data-testid="computing"><span className="spin" />{importing ? `Lese „${importing}“ …` : 'Berechne Geometrie …'}</div>}
           {toast && <div className="toast">{toast}</div>}
         </main>
 
-        {model && shown ? (
-          <Inspector model={model} values={values} scope={shown.result.scope} derived={shown.result.derived} checks={checks} errors={paramErrors} stale={stale}
+        {rightTab === 'elemente' ? (
+          <Palette header={tabs} standard={standard} onStandard={setStandard} armed={armed} onArm={(id) => { setArmed(id); if (id) setMeasure(false); }} disabled={!shown} />
+        ) : model && shown ? (
+          <Inspector header={tabs} focusGroup={focusGroup} removable={removable} onRemoveGroup={removeGroup} model={model} values={values} scope={shown.result.scope} derived={shown.result.derived} checks={checks} errors={paramErrors} stale={stale}
             fieldKey={fieldKey} locked={locked} highlight={highlight} onChange={onParam} onReset={resetParam} onAccept={acceptSuggestion} onToggleLock={toggleLock} />
         ) : (
-          <aside className="panel right"><div className="ph"><h2>Parameter</h2></div><div className="empty-small">Nach der Generierung erscheinen hier die Maße des Bauteils.</div></aside>
+          <aside className="panel right"><div className="ph">{tabs}</div><div className="empty-small">Nach der Generierung erscheinen hier die Maße des Bauteils.</div></aside>
         )}
       </div>
 

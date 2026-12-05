@@ -251,3 +251,117 @@ describe('Formen und Normteil-Bohrungen', () => {
     near(9000 - vol(r), Math.PI * 2.25 * 2.25 * 30, 6);
   });
 });
+
+describe('Drag & Drop von Elementen', async () => {
+  const { placeElement, PALETTE } = await import('../src/core/place');
+  const tpl = (await import('../src/templates/templates.json')).default as unknown as { id: string; model: ModelDoc }[];
+  const plate = tpl.find((t) => t.id === 'montageplatte')!.model;
+  const vol = (r: EvalSuccess) => { const t = triangulate(r.geom); let v = 0; for (let i = 0; i < t.length; i += 9) v += (t[i] * (t[i + 4] * t[i + 8] - t[i + 5] * t[i + 7]) - t[i + 1] * (t[i + 3] * t[i + 8] - t[i + 5] * t[i + 6]) + t[i + 2] * (t[i + 3] * t[i + 7] - t[i + 4] * t[i + 6])) / 6; return v; };
+  const v0 = defaultValues(plate);
+  const r0 = ok(evaluateModel(plate, v0));
+
+  it('jedes Palettenelement lässt sich auf die Oberseite legen und bleibt ein Körper', () => {
+    for (const item of PALETTE) {
+      const res = placeElement(plate, v0, r0.scope, { point: [10.3, 0.4, 5], normal: [0, 0, 1], thickness: 5 }, item.spec, 'M4');
+      if (item.id === 'einschmelz') { expect('error' in res && res.error).toMatch(/mindestens 8,5 mm/); continue; }
+      if ('error' in res) throw new Error(`${item.id}: ${res.error}`);
+      const r = ok(evaluateModel(res.model, res.values));
+      expect(r.bodies, item.id).toBe(1);
+      if (item.id === 'zapfen') { expect(vol(r)).toBeGreaterThan(vol(r0)); near(r.bbox.size[2], 10, 0.02); }
+      else expect(vol(r), item.id).toBeLessThan(vol(r0) - 1);
+      expect(res.values[`${res.newIds[0]}`]).toBe(10.5); // auf 0,5 mm gerastet
+    }
+  });
+  it('Element wandert mit, wenn sich die Plattendicke ändert (Durchgangsbohrung bleibt durchgehend)', () => {
+    const res = placeElement(plate, v0, r0.scope, { point: [0.6, 0, 5], normal: [0, 0, 1], thickness: 5 }, { kind: 'rundloch' });
+    if ('error' in res) throw new Error(res.error);
+    expect(res.values[res.newIds[0]]).toBe(0); // Mittellinie
+    const thick = ok(evaluateModel(res.model, { ...res.values, dicke: 12 }));
+    const solid = ok(evaluateModel(plate, { ...v0, dicke: 12 }));
+    near(vol(solid) - vol(thick), Math.PI * 2.5 * 2.5 * 12, 6);
+  });
+  it('Seitenfläche: Bohrung entlang X', () => {
+    const res = placeElement(plate, v0, r0.scope, { point: [40, 0, 2.5], normal: [1, 0, 0], thickness: 60 }, { kind: 'hole', holeKind: 'kernloch' }, 'M2');
+    if ('error' in res) throw new Error(res.error);
+    const r = ok(evaluateModel(res.model, res.values));
+    expect(vol(r)).toBeLessThan(vol(r0));
+    expect(JSON.stringify(res.model.geometry)).toMatch(/"direction":"x"/);
+  });
+  it('schräge Flächen und Flächen ohne Grundkörper werden abgelehnt', () => {
+    expect('error' in placeElement(plate, v0, r0.scope, { point: [0, 0, 5], normal: [0, 0.6, 0.8] }, { kind: 'rundloch' })).toBe(true);
+    expect('error' in placeElement(plate, v0, r0.scope, { point: [0, 0, 7], normal: [0, 0, 1] }, { kind: 'rundloch' })).toBe(true);
+  });
+  it('importiertes Netz: Platzhalter im Backend, echte Dreiecke im Client, Bohrung mit festen Koordinaten', () => {
+    const doc = { format: 'druckteil-modell', version: 1, name: 'Import', parameters: [{ id: 'skalierung', label: 'Skalierung', unit: '%', value: 100, source: 'angegeben' }], geometry: { type: 'mesh', ref: 'import1', scale: 'skalierung / 100' } } as unknown as ModelDoc;
+    expect(validateModelDoc(doc, { meshRefs: ['import1'] })).toEqual([]);
+    expect(validateModelDoc(doc, { meshRefs: [] }).join()).toMatch(/kein importiertes Netz/);
+    const cube = triangulate((evaluateModel({ ...doc, geometry: { type: 'box', size: [20, 20, 20] } } as ModelDoc, {}) as EvalSuccess).geom);
+    const full = ok(evaluateModel(doc, { skalierung: 50 }, { import1: { triangles: cube } }));
+    expect(full.bbox.min[2]).toBeCloseTo(0, 6);
+    near(full.bbox.size[0], 10);
+    const stand = ok(evaluateModel(doc, { skalierung: 100 }, { import1: { size: [30, 20, 10] } }));
+    near(stand.bbox.size[0], 30);
+    const v = { skalierung: 100 };
+    const r = ok(evaluateModel(doc, v, { import1: { triangles: cube } }));
+    const res = placeElement(doc, v, r.scope, { point: [2, 3, 20], normal: [0, 0, 1], thickness: 20 }, { kind: 'hole', holeKind: 'durchgang' }, 'M5');
+    if ('error' in res) throw new Error(res.error);
+    const r2 = ok(evaluateModel(res.model, res.values, { import1: { triangles: cube } }));
+    near(vol(r) - vol(r2), Math.PI * 2.75 * 2.75 * 20, 8);
+    expect(res.model.parameters.some((p) => p.label === 'Position X')).toBe(true);
+  });
+});
+
+describe('Import von STL, OBJ und STEP', async () => {
+  const imp = await import('../src/core/importers');
+  const { createRequire } = await import('node:module');
+  const req = createRequire(import.meta.url);
+  const tdir = new URL('../node_modules/occt-import-js/test/testfiles/', import.meta.url);
+  const cubeTris = triangulate((evaluateModel({ format: 'druckteil-modell', version: 1, name: 'W', parameters: [], geometry: { type: 'box', size: [20, 10, 6] } } as unknown as ModelDoc, {}) as EvalSuccess).geom);
+
+  it('STL binär und ASCII, mittig auf die Druckplatte, geschlossenes Netz erkannt', () => {
+    const bin = imp.finishMesh(imp.parseStl(new Uint8Array(trianglesToStl(cubeTris, 'w')).buffer as ArrayBuffer), 'w', 'stl');
+    expect(bin.info.size.map((x) => Math.round(x))).toEqual([20, 10, 6]);
+    expect(bin.info.closed).toBe(true);
+    let ascii = 'solid w\n';
+    for (let i = 0; i < cubeTris.length; i += 9) ascii += `facet normal 0 0 0\nouter loop\n${[0, 3, 6].map((k) => `vertex ${cubeTris[i + k]} ${cubeTris[i + k + 1]} ${cubeTris[i + k + 2] + 50}`).join('\n')}\nendloop\nendfacet\n`;
+    const a = imp.finishMesh(imp.parseStl(new TextEncoder().encode(ascii + 'endsolid w').buffer as ArrayBuffer), 'w', 'stl');
+    expect(a.info.triangles).toBe(cubeTris.length / 9);
+    let minZ = Infinity; for (let i = 2; i < a.triangles.length; i += 3) minZ = Math.min(minZ, a.triangles[i]);
+    expect(minZ).toBeCloseTo(0, 5);
+  });
+  it('offenes Netz wird erkannt, Unsinn abgelehnt', () => {
+    const open = imp.finishMesh(cubeTris.slice(0, cubeTris.length - 9), 'o', 'stl');
+    expect(open.info.closed).toBe(false);
+    expect(open.info.openEdges).toBeGreaterThan(0);
+    expect(() => imp.parseStl(new TextEncoder().encode('hallo').buffer as ArrayBuffer)).toThrow(imp.ImportError);
+  });
+  it('OBJ mit Vierecken', () => {
+    const obj = 'v 0 0 0\nv 10 0 0\nv 10 10 0\nv 0 10 0\nv 0 0 10\nv 10 0 10\nv 10 10 10\nv 0 10 10\nf 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n';
+    const m = imp.finishMesh(imp.parseObj(obj), 'w', 'obj');
+    expect(m.info.triangles).toBe(12);
+    expect(m.info.closed).toBe(true);
+  });
+  it('STEP über OpenCascade (WASM)', async () => {
+    const occt = await req('occt-import-js')();
+    const res = occt.ReadStepFile(new Uint8Array(readFileSync(new URL('cube-10x10mm/Cube 10x10.stp', tdir))), null);
+    const m = imp.finishMesh(imp.occtToTriangles(res), 'Würfel', 'step');
+    expect(m.info.size.map((x) => Math.round(x * 100) / 100)).toEqual([10, 10, 10]);
+    expect(m.info.closed).toBe(true);
+    // Als Modell: Bohrung hinein, ein Körper, Projekt speichern und laden
+    const doc = imp.importModel(m);
+    const meshes = { import1: { triangles: m.triangles } };
+    const r = ok(evaluateModel(doc, defaultValues(doc), meshes));
+    expect(r.bodies).toBe(1);
+    const { placeElement } = await import('../src/core/place');
+    const res2 = placeElement(doc, defaultValues(doc), r.scope, { point: [0, 0, 10], normal: [0, 0, 1], thickness: 10 }, { kind: 'hole', holeKind: 'durchgang' }, 'M3');
+    if ('error' in res2) throw new Error(res2.error);
+    const r2 = ok(evaluateModel(res2.model, res2.values, meshes));
+    expect(r2.bodies).toBe(1);
+    const proj = makeProject(res2.model, res2.values, [], { assets: { import1: imp.encodeMesh(m) } });
+    const back = parseProject(JSON.stringify(proj));
+    if (!back.ok) throw new Error(back.errors.join());
+    const dm = imp.decodeMesh(back.project.assets!.import1);
+    expect(Array.from(dm.triangles.slice(0, 9))).toEqual(Array.from(m.triangles.slice(0, 9)));
+    expect(parseProject(JSON.stringify({ ...proj, assets: {} })).ok).toBe(false);
+  });
+});

@@ -256,3 +256,28 @@ button.badge:hover{outline:1px solid currentColor}
 .measurebar b{color:#10b981;font-size:14px}
 .measurebar span{color:var(--muted)}
 .dimlabel.meas{color:#0b8a63;border-color:#10b98166;font-size:13px}
+.tabs{display:flex;gap:2px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:2px}
+.tabs button{border:0;background:transparent;padding:3px 10px;border-radius:6px;font-size:12px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.tabs button.on{background:var(--panel);color:var(--text);box-shadow:var(--shadow)}
+.pal{padding:0 14px 14px;overflow:auto;min-height:0}
+.pal .hint{margin:0 0 10px}
+.pal-l{font-size:11.5px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:12px 0 6px}
+.seg.std button{padding:4px 2px;font-size:12px}
+.pal-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pal-item{display:grid;grid-template-columns:34px 1fr;grid-template-rows:auto auto;column-gap:8px;align-items:center;text-align:left;border:1px solid var(--line);background:var(--panel-2);border-radius:10px;padding:8px;cursor:grab;transition:border-color .15s,background .15s}
+.pal-item:hover{border-color:var(--accent)}
+.pal-item.on{border-color:var(--accent);background:var(--accent-2)}
+.pal-item:disabled{opacity:.5;cursor:not-allowed}
+.pal-item svg{grid-row:span 2;fill:var(--panel);stroke:var(--muted);stroke-width:1.2}
+.pal-item svg .cut{fill:var(--dim);stroke:none;opacity:.85}
+.pal-item svg .add{fill:var(--accent);stroke:none}
+.pal-item svg .thread{stroke:var(--panel);stroke-width:1}
+.pal-item b{font-size:12.5px;line-height:1.2}
+.pal-item span{font-size:11px;color:var(--faint);line-height:1.25}
+.grp-row{display:flex;align-items:center}
+.grp-row .grp-h{flex:1}
+.grp-x{border:0;background:transparent;color:var(--faint);border-radius:5px;padding:3px;display:grid;place-items:center}
+.grp-x:hover{background:var(--err-bg);color:var(--err)}
+.grp.focus{animation:grpflash 1.6s ease-out}
+@keyframes grpflash{0%{background:var(--accent-2)}100%{background:transparent}}
+.view .computing{bottom:62px;right:12px;padding:6px 12px;gap:8px;font-size:12.5px}

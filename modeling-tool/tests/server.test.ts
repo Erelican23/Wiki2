@@ -110,6 +110,18 @@ describe('Backend mit Test-Double der CLI', () => {
     expect((await post({ prompt: 'x', image: 'data:text/html;base64,PGI+' })).status).toBe(400);
   });
 
+  it('importiertes Netz: Kenndaten gehen an Claude, Prüfung mit Platzhalter, unbekannte Netze abgelehnt', async () => {
+    const model = { format: 'druckteil-modell', version: 1, name: 'Import', parameters: [{ id: 'skalierung', label: 'Skalierung', unit: '%', value: 100, source: 'angegeben' }], geometry: { type: 'mesh', ref: 'import1', scale: 'skalierung / 100' } };
+    const meshes = { import1: { name: 'Gehäuse.stl', size: [30, 20, 10], triangles: 1200, closed: true } };
+    const r = await post({ prompt: 'Oben mittig eine M4-Bohrung', model, values: { skalierung: 100 }, meshes });
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(r.data.response.modell.geometry)).toMatch(/"ref":"import1"/);
+    const c = calls().at(-1)!;
+    expect(c.prompt).toMatch(/import1: „Gehäuse.stl“, 30 × 20 × 10 mm/);
+    expect(c.prompt).not.toMatch(/triangles"/);
+    expect((await post({ prompt: 'x', model, values: {} })).status).toBe(400);
+  });
+
   it('lehnt ein ungültiges aktuelles Modell ab', async () => {
     const r = await post({ prompt: 'x', model: { format: 'falsch' } });
     expect(r.status).toBe(400);

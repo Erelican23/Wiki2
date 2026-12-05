@@ -28,7 +28,28 @@ class GeoError extends Error {}
 
 function fmt(n: number) { return Math.round(n * 1000) / 1000; }
 
-export function evaluateModel(doc: ModelDoc, values: Record<string, number>): EvalResult {
+/**
+ * Daten importierter Netze: echte Dreiecke (Vorschau, Export) oder nur die Größe als Platzhalter
+ * (Backend-Prüfung, dort wird ein Quader gleicher Größe eingesetzt).
+ */
+export type MeshData = { triangles: Float32Array } | { size: [number, number, number] };
+export type MeshStore = Record<string, MeshData>;
+
+/** Dreiecksliste → JSCAD-Körper (Dreiecke mit Fläche 0 werden verworfen). */
+export function meshToGeom(tris: Float32Array): Geom3 {
+  const polys: [number, number, number][][] = [];
+  for (let i = 0; i + 8 < tris.length; i += 9) {
+    const a: [number, number, number] = [tris[i], tris[i + 1], tris[i + 2]], b: [number, number, number] = [tris[i + 3], tris[i + 4], tris[i + 5]], c: [number, number, number] = [tris[i + 6], tris[i + 7], tris[i + 8]];
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    if (cx * cx + cy * cy + cz * cz < 1e-18) continue;
+    polys.push([a, b, c]);
+  }
+  return geometries.geom3.fromPoints(polys);
+}
+const meshCache = new WeakMap<Float32Array, Geom3>();
+
+export function evaluateModel(doc: ModelDoc, values: Record<string, number>, meshes: MeshStore = {}): EvalResult {
   const errors: string[] = [];
   const cache = new Map<string, Expr>();
   const scope: Record<string, number> = Object.create(null);
@@ -132,6 +153,26 @@ export function evaluateModel(doc: ModelDoc, values: Record<string, number>): Ev
       }
       case 'union':
         return unionOf(n.children, w);
+      case 'mesh': {
+        const m = meshes[n.ref];
+        if (!m) throw new GeoError(`${name(n, w)}: importiertes Netz „${n.ref}“ fehlt`);
+        let g: Geom3;
+        if ('triangles' in m) {
+          let base = meshCache.get(m.triangles);
+          if (!base) { base = meshToGeom(m.triangles); meshCache.set(m.triangles, base); }
+          g = base;
+        } else g = primitives.cuboid({ size: m.size, center: [0, 0, m.size[2] / 2] });
+        const sc = n.scale !== undefined ? num(n.scale, name(n, w)) : 1;
+        if (!(sc > 1e-6)) throw new GeoError(`${name(n, w)}: Skalierung muss größer als 0 sein`);
+        if (sc !== 1) g = transforms.scale([sc, sc, sc], g);
+        if (n.rotate) {
+          const a = vec(n.rotate, name(n, w)).map((x) => (x * Math.PI) / 180) as [number, number, number];
+          if (a.some((x) => x !== 0)) g = transforms.rotate(a, g);
+        }
+        // Wieder mittig auf die Druckplatte stellen
+        const [mn, mx] = measurements.measureBoundingBox(g);
+        return transforms.translate([-(mn[0] + mx[0]) / 2, -(mn[1] + mx[1]) / 2, -mn[2]], g);
+      }
       case 'hull': {
         const gs = n.children.map((c, i) => build(c, `${w}.children[${i}]`));
         return gs.length === 1 ? gs[0] : hulls.hull(...gs);

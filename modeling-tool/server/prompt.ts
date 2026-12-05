@@ -43,6 +43,7 @@ Knoten (nur diese Typen, keine weiteren Felder):
     druckfreundlich) oder "all" (alle Kanten)
 - {"type":"cylinder","diameter":d,"height":h,"center":[x,y,z],"axis":"z"}   Zylinder entlang axis x|y|z (Standard z), zentriert auf center
     optional genau eins von: "diameterTop":d2 (Kegelstumpf), "chamfer":c (beide Stirnkanten gefast), "rounding":r
+- {"type":"mesh","ref":"import1","scale":s,"rotate":[ax,ay,az]}   importiertes Netz (nur wenn unten aufgeführt; nie neu erfinden)
 - {"type":"hull","children":[Knoten,...]}   konvexe Hülle (z. B. Langloch, abgerundete Platte, Übergänge)
 - {"type":"hole","standard":"M3","kind":"durchgang","depth":t,"center":[x,y,z],"direction":"z"}   Normbohrung (nur in subtract verwenden!)
     standard: M2 | M2.5 | M3 | M4 | M5 | M6 | M8
@@ -119,6 +120,8 @@ export interface GenerateRequest {
   locked?: string[];
   /** Bild (data:-URL) als zusätzliche Eingabe */
   image?: string;
+  /** Importierte Netze im Modell (nur Kenndaten, keine Dreiecke) */
+  meshes?: Record<string, { name: string; size: [number, number, number]; triangles: number; closed: boolean }>;
 }
 
 export interface Tolerances { fit: number; loose: number; screw: number; nozzle: number }
@@ -132,6 +135,12 @@ export function buildPrompt(req: GenerateRequest, tol?: Tolerances | null): stri
     parts.push('Ändere das folgende bestehende Modell gemäß dem Änderungswunsch des Nutzers.');
     parts.push('', 'Aktuelle Modellbeschreibung (Parameterwerte = zuletzt eingestellte Werte):', JSON.stringify(current));
     parts.push('', 'Zuletzt eingestellte Parameterwerte:', current.parameters.map((p) => `- ${p.id} (${p.label}): ${p.value} ${p.unit}`.trimEnd()).join('\n'));
+    if (req.meshes && Object.keys(req.meshes).length) {
+      parts.push('', 'Importierte Netze (fester Grundkörper, Form unbekannt außer der Hüllbox; ungeskaliert, ungedreht, mittig auf z = 0):');
+      for (const [k, m] of Object.entries(req.meshes)) parts.push(`- ${k}: „${m.name}“, ${m.size.map((x) => Math.round(x * 100) / 100).join(' × ')} mm (X × Y × Z), ${m.triangles} Dreiecke${m.closed ? '' : ', Netz NICHT geschlossen – Bohrungen/Booleans unsicher'}`);
+      parts.push('Behalte jeden mesh-Knoten mit seinem ref bei. Du kannst ihn skalieren/drehen (Parameter), Elemente anbauen (union) oder abziehen (subtract).',
+        'Positionen von Anbauten/Bohrungen beziehen sich auf die Hüllbox; das Netz liegt nach Skalierung und Drehung wieder mittig auf z = 0. Du kannst die Form des Netzes selbst nicht parametrisch ändern; sag das in "hinweise", wenn es gewünscht ist.');
+    }
     if (req.locked?.length) parts.push('', `GESPERRTE Parameter (ID und Wert unbedingt unverändert lassen): ${req.locked.join(', ')}`);
     parts.push('', `Änderungswunsch: ${req.prompt}`);
   } else if (req.clarification) {

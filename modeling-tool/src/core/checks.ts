@@ -35,7 +35,8 @@ function rayTri(ox: number, oy: number, oz: number, dx: number, dy: number, dz: 
 /** Kleinste Wandstärke: Strahl von Dreiecksmitte nach innen (gegen die Normale). Stichprobe bei großen Netzen. */
 export function minWallThickness(t: Float32Array, maxSamples = 700): { value: number; at: [number, number, number] | null } {
   const n = t.length / 9;
-  const step = Math.max(1, Math.ceil(n / maxSamples));
+  // Aufwand ~ Stichproben × Dreiecke: bei großen (importierten) Netzen weniger Stichproben
+  const step = Math.max(1, Math.ceil(n / Math.min(maxSamples, Math.max(40, Math.floor(2e7 / Math.max(n, 1))))));
   let best = Infinity; let at: [number, number, number] | null = null;
   for (let i = 0; i < n; i += step) {
     const b = i * 9;

@@ -23,7 +23,12 @@ export interface ViewerProps {
   /** Messwerkzeug: zwei Punkte auf der Oberfläche anklicken */
   measure?: boolean;
   onMeasure?: (m: Measurement | null) => void;
+  /** Element-Platzierung: per Drag & Drop (immer) oder Klick, wenn ein Element ausgewählt ist */
+  placing?: string | null;
+  onPlace?: (hit: PlaceHit, itemId: string) => void;
 }
+export const DRAG_MIME = 'application/x-druckteil-element';
+export interface PlaceHit { point: [number, number, number]; normal: [number, number, number]; thickness?: number }
 export interface Measurement { a: [number, number, number]; b: [number, number, number] | null; dist: number; d: [number, number, number] }
 
 interface Ctx {
@@ -32,11 +37,13 @@ interface Ctx {
 }
 
 export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(props, ref) {
-  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip, measure, onMeasure } = props;
+  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip, measure, onMeasure, placing, onPlace } = props;
   const measLabel = useRef<HTMLSpanElement>(null);
   const measPts = useRef<THREE.Vector3[]>([]);
   const measureRef = useRef({ on: false, cb: onMeasure });
   measureRef.current = { on: !!measure, cb: onMeasure };
+  const placeRef = useRef({ item: placing ?? null, cb: onPlace });
+  placeRef.current = { item: placing ?? null, cb: onPlace };
   const host = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const ctx = useRef<Ctx | null>(null);
@@ -103,7 +110,74 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     // Messen: Klick ohne Ziehen wählt einen Punkt; Ecken in der Nähe rasten ein
     let down: { x: number; y: number } | null = null;
     const onDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; };
+    // Treffer unter dem Mauszeiger: Punkt, Flächennormale und Materialstärke entgegen der Normalen
+    const pick = (clientX: number, clientY: number): PlaceHit | null => {
+      const r = renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+      const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
+      const clipped = !!(mesh.material as THREE.Material).clippingPlanes?.length;
+      const hit = ray.intersectObject(mesh, false).find((hh) => !clipped || plane.distanceToPoint(hh.point) >= 0);
+      if (!hit || !hit.face) return null;
+      const n = hit.face.normal.clone().normalize();
+      if (n.dot(ray.ray.direction) > 0) n.negate();
+      const inner = new THREE.Raycaster(hit.point.clone().addScaledVector(n, -0.005), n.clone().negate());
+      // Rückseiten treffen: das Hilfsnetz „back“ (gleiche Geometrie, BackSide)
+      const exit = inner.intersectObject(back, false).find((hh) => hh.distance > 0.02);
+      return { point: hit.point.toArray() as [number, number, number], normal: n.toArray() as [number, number, number], thickness: exit ? exit.distance + 0.005 : undefined };
+    };
+    // Vorschau-Ring beim Ziehen
+    const preview = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.2, 3, 40), new THREE.MeshBasicMaterial({ color: '#10b981', depthTest: false, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.6, 20), ring.material);
+    preview.add(ring, dot); preview.renderOrder = 12; ring.renderOrder = 12; dot.renderOrder = 12; preview.visible = false;
+    scene.add(preview);
+    const showPreview = (h: PlaceHit | null) => {
+      if (!h) { if (preview.visible) { preview.visible = false; render(); } return; }
+      const aligned = Math.max(...h.normal.map(Math.abs)) > 0.995;
+      (ring.material as THREE.MeshBasicMaterial).color.set(aligned ? '#10b981' : '#ef4444');
+      preview.position.set(...h.point);
+      preview.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...h.normal));
+      preview.position.addScaledVector(new THREE.Vector3(...h.normal), 0.02);
+      preview.scale.setScalar(Math.max(0.6, (HALF / camera.zoom) / 40));
+      preview.visible = true;
+      render();
+    };
+    let rafPending = false;
+    let dragging = false;
+    const onDragOver = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes(DRAG_MIME)) return;
+      dragging = true;
+      e.preventDefault(); e.stopPropagation();
+      e.dataTransfer.dropEffect = 'copy';
+      if (rafPending) return;
+      rafPending = true;
+      const { clientX, clientY } = e;
+      requestAnimationFrame(() => { rafPending = false; if (dragging) showPreview(pick(clientX, clientY)); });
+    };
+    const onDragLeave = () => { dragging = false; showPreview(null); };
+    const onDrop = (e: DragEvent) => {
+      const item = e.dataTransfer?.getData(DRAG_MIME);
+      if (!item) return;
+      e.preventDefault(); e.stopPropagation();
+      dragging = false;
+      showPreview(null);
+      const h = pick(e.clientX, e.clientY);
+      if (h) placeRef.current.cb?.(h, item);
+      else placeRef.current.cb?.({ point: [0, 0, 0], normal: [0, 0, 0] }, item);
+    };
+    const onMove = (e: PointerEvent) => { if (placeRef.current.item && !e.buttons) showPreview(pick(e.clientX, e.clientY)); };
+    el.addEventListener('dragover', onDragOver);
+    el.addEventListener('dragleave', onDragLeave);
+    el.addEventListener('drop', onDrop);
+    renderer.domElement.addEventListener('pointermove', onMove);
+    renderer.domElement.addEventListener('pointerleave', () => showPreview(null));
+
     const onUp = (e: PointerEvent) => {
+      if (placeRef.current.item && down && e.button === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 4) {
+        const h = pick(e.clientX, e.clientY);
+        if (h) { showPreview(null); placeRef.current.cb?.(h, placeRef.current.item); }
+        return;
+      }
       if (!measureRef.current.on || !down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
       const r = renderer.domElement.getBoundingClientRect();
       const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -227,7 +301,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     c?.clearMeasure?.();
     measureRef.current.cb?.(null);
   }, [measure, triangles]);
-  useEffect(() => { if (host.current) host.current.style.cursor = measure ? 'crosshair' : ''; }, [measure]);
+  useEffect(() => { if (host.current) host.current.style.cursor = measure || placing ? 'crosshair' : ''; }, [measure, placing]);
   useEffect(() => { if (fitKey > 0) setView('iso'); }, [fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (

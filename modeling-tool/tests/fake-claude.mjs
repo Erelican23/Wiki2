@@ -29,6 +29,13 @@ process.stdin.on('end', () => {
   const fx = (f) => JSON.parse(readFileSync(join(here, 'fixtures', `${f}.json`), 'utf8'));
   let resp;
   if (/KAPUTT/.test(task) && !/## Korrektur/.test(task)) resp = { status: 'modell', modell: { format: 'druckteil-modell', version: 1, name: 'x', parameters: [], geometry: { type: 'sphere' } } };
+  else if (/Importierte Netze/.test(task)) {
+    // nimmt das mitgeschickte Modell und bohrt oben mittig ein M4-Loch
+    const cur = JSON.parse(/Aktuelle Modellbeschreibung[^\n]*\n(.*)\n/.exec(task)[1]);
+    const top = /import1: [^,]+, ([\d.]+) × ([\d.]+) × ([\d.]+) mm/.exec(task);
+    cur.geometry = { type: 'subtract', children: [cur.geometry, { type: 'hole', standard: 'M4', kind: 'durchgang', depth: Number(top[3]) + 1, center: [0, 0, Number(top[3])], label: 'Bohrung M4' }] };
+    resp = { status: 'modell', hinweise: ['M4-Bohrung oben mittig ergänzt.'], modell: cur };
+  }
   else if (/Langl[öo]ch/.test(task)) {
     resp = fx('u-halter-langloch');
     // übernimmt wie das echte Modell die mitgeschickten Werte

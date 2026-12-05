@@ -54,6 +54,15 @@ Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
   **Messen** (M; zwei Punkte, Ecken rasten ein, Esc beendet), Vergleich mit früherem Stand als orange Überlagerung.
 - **Parameter (rechts):** Suche, Gruppen, Schieberegler, Pfeiltasten (Umschalt = ×10), Zurücksetzen, Vorschlagswerte übernehmen,
   **Sperren** (Claude darf gesperrte Maße nicht ändern), abgeleitete Maße, **Druckbarkeits-Check** (Körper, Auflage, Überhänge, dünnste Stelle).
+- **Elemente (Reiter rechts):** Durchgangsbohrung, Senkbohrung, Zylinderkopf-Senkung, Muttertasche, Einschmelzmutter, Kernloch
+  (M2–M8), rundes Loch, Langloch, Rechtecktasche, Zapfen per **Drag & Drop** (oder Klick + Klick) auf eine ebene, achsparallele
+  Fläche. Die Fläche wird einem Quader bzw. einer Zylinder-Stirnseite im Modell zugeordnet; die Position wird als Abstand zur
+  Flächenmitte als Formel gespeichert und wandert bei Maßänderungen mit. Elemente lassen sich rechts wieder entfernen (×).
+- **Import:** STL (binär/ASCII), OBJ und STEP (über OpenCascade/occt-import-js, WASM, offline). Das Netz wird mittig auf die
+  Druckplatte gestellt, auf Geschlossenheit geprüft und als fester Grundkörper (`mesh`-Knoten) mit Skalierung und Drehung als
+  Parameter übernommen. Bohrungen/Anbauten per Drag & Drop (feste Koordinaten) oder per Prompt; Claude bekommt nur die Kenndaten
+  (Hüllbox, Dreiecke), nicht das Netz. Das Netz wird in der Projektdatei eingebettet. Modelle mit Netz rechnen in einem Web Worker
+  mit 30 s Zeitlimit; bei Überschreitung bleibt der letzte gültige Stand stehen.
 - **Vorlagen:** 8 sofort bearbeitbare Bauteile ohne Wartezeit.
 - **Dateien:** Projekt speichern/öffnen (Strg+S/O, zuletzt geöffnet), automatische Sicherung, Rückgängig/Wiederholen (Strg+Z/Y),
   Export **STL** und **3MF** (mm), **Im Slicer öffnen** (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura werden gefunden).
@@ -102,6 +111,12 @@ npm run acceptance   # Abnahmeablauf gegen die ECHTE CLI (U-Halter, Spiel 0,8, L
 
 ## Grenzen
 
+- Importierte Netze bleiben fest: keine Re-Parametrisierung ihrer Form (z. B. Wandstärke eines importierten Gehäuses ändern).
 - Keine echten gedruckten Gewinde und keine Verrundung beliebiger Einzelkanten. Stattdessen gibt es Normbohrungen
   (Kernloch, Muttertasche, Einschmelzmutter) und gerundete/gefaste Quader und Zylinder plus `hull`.
 - Eine Generierung gleichzeitig; Dauer hängt von der CLI ab (typisch 20–90 s).
+
+## Drittkomponenten
+
+STEP-Import nutzt [occt-import-js](https://github.com/kovacsv/occt-import-js) (OpenCascade, LGPL-2.1) als unveränderte
+WASM-Datei, die zur Laufzeit geladen wird.

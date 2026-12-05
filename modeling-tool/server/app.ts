@@ -37,10 +37,11 @@ export function createApp(distDir?: string) {
     if (typeof body?.prompt !== 'string' || !body.prompt.trim()) return res.status(400).json({ error: 'Bitte einen Text eingeben.' });
     if (body.prompt.length > 4000) return res.status(400).json({ error: 'Der Text ist zu lang (max. 4000 Zeichen).' });
     if (body.model) {
-      const errs = validateModelDoc(body.model);
+      const errs = validateModelDoc(body.model, { meshRefs: Object.keys(body.meshes ?? {}) });
       if (errs.length) return res.status(400).json({ error: 'Das aktuelle Modell ist ungültig.', details: errs });
     }
     if (body.image !== undefined && (typeof body.image !== 'string' || !parseImage(body.image))) return res.status(400).json({ error: 'Das Bild hat kein unterstütztes Format (PNG, JPEG, WebP, GIF).' });
+    if (body.meshes !== undefined && (typeof body.meshes !== 'object' || Object.values(body.meshes).some((m) => !Array.isArray(m?.size) || m.size.length !== 3 || m.size.some((x) => !(typeof x === 'number' && x > 0))))) return res.status(400).json({ error: 'Ungültige Angaben zu importierten Netzen.' });
     if (busy) return res.status(429).json({ error: 'Es läuft bereits eine Generierung. Bitte warten.' });
     busy = true;
     const t = Date.now();
