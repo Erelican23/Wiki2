@@ -11,4 +11,5 @@ contextBridge.exposeInMainWorld('desktop', {
   pickFile: (o: unknown) => ipcRenderer.invoke('pickFile', o),
   tempWrite: (name: string, data: ArrayBuffer) => ipcRenderer.invoke('tempWrite', name, data),
   readImage: () => ipcRenderer.invoke('readImage'),
+  detectSlicer: () => ipcRenderer.invoke('detectSlicer'),
 });

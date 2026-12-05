@@ -165,3 +165,33 @@ describe('Abstandshalter (anders aufgebautes Bauteil)', () => {
     expect(evaluateModel(m, { hoehe: 15, aussenDurchmesser: 8, innenDurchmesser: 7.5 }).ok).toBe(false);
   });
 });
+
+describe('3MF-Export', () => {
+  it('erzeugt ein gültiges ZIP mit Modell in mm und gleicher Bounding Box', async () => {
+    const { trianglesTo3mf, crc32 } = await import('../src/core/threemf');
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
+    const m = load('u-halter');
+    const r = ok(evaluateModel(m, defaultValues(m)));
+    const zip = trianglesTo3mf(triangulate(r.geom), 'U-Halter');
+    const text = new TextDecoder().decode(zip); // ungepackt gespeichert
+    expect(text.startsWith('PK')).toBe(true);
+    expect(text).toContain('unit="millimeter"');
+    expect(text).toContain('3D/3dmodel.model');
+    const xs = [...text.matchAll(/<vertex x="([-0-9.e]+)"/g)].map((m) => Number(m[1]));
+    const width = Math.max(...xs) - Math.min(...xs);
+    expect(Number(width)).toBeCloseTo(r.bbox.size[0], 2);
+  });
+});
+
+describe('Vorlagen', () => {
+  it('alle Vorlagen sind gültig, berechenbar und zusammenhängend', async () => {
+    const t = (await import('../src/templates/templates.json')).default as unknown as { id: string; model: ModelDoc }[];
+    expect(t.length).toBeGreaterThanOrEqual(6);
+    for (const x of t) {
+      expect(validateModelDoc(x.model), x.id).toEqual([]);
+      const r = ok(evaluateModel(x.model, defaultValues(x.model)));
+      expect(r.bodies, x.id).toBe(1);
+      near(r.bbox.min[2], 0);
+    }
+  });
+});

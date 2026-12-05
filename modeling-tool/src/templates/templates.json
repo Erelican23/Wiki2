@@ -1,0 +1,1217 @@
+[
+ {
+  "id": "winkel",
+  "name": "Winkel",
+  "description": "L-Winkel mit je zwei Bohrungen pro Schenkel",
+  "model": {
+   "format": "druckteil-modell",
+   "version": 1,
+   "name": "Montagewinkel",
+   "description": "L-Winkel mit je zwei Bohrungen pro Schenkel",
+   "parameters": [
+    {
+     "id": "schenkelA",
+     "label": "Schenkel liegend",
+     "unit": "mm",
+     "value": 40,
+     "min": 15,
+     "max": 200,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "schenkelB",
+     "label": "Schenkel stehend",
+     "unit": "mm",
+     "value": 40,
+     "min": 15,
+     "max": 200,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "breite",
+     "label": "Breite",
+     "unit": "mm",
+     "value": 20,
+     "min": 8,
+     "max": 150,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "dicke",
+     "label": "Materialstärke",
+     "unit": "mm",
+     "value": 3,
+     "min": 1.5,
+     "max": "min(schenkelA, schenkelB) / 3",
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "loch",
+     "label": "Bohrungsdurchmesser",
+     "unit": "mm",
+     "value": 4.5,
+     "min": 1,
+     "max": "breite / 2 - 1",
+     "step": 0.1,
+     "source": "angegeben",
+     "group": "Bohrungen"
+    },
+    {
+     "id": "lochAbstand",
+     "label": "Bohrungsabstand",
+     "unit": "mm",
+     "value": 10,
+     "min": 0,
+     "max": "breite - loch - 2",
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Bohrungen",
+     "hint": "Abstand der beiden Bohrungen quer zum Schenkel; 0 = eine Bohrung"
+    }
+   ],
+   "derived": [
+    {
+     "id": "lochXA",
+     "expr": "-schenkelA / 2 + dicke + (schenkelA - dicke) / 2"
+    },
+    {
+     "id": "lochZB",
+     "expr": "dicke + (schenkelB - dicke) / 2"
+    }
+   ],
+   "constraints": [
+    {
+     "expr": "schenkelA - dicke - loch",
+     "min": 2,
+     "message": "Bohrung passt nicht auf den liegenden Schenkel"
+    },
+    {
+     "expr": "schenkelB - dicke - loch",
+     "min": 2,
+     "message": "Bohrung passt nicht auf den stehenden Schenkel"
+    }
+   ],
+   "geometry": {
+    "type": "subtract",
+    "children": [
+     {
+      "type": "union",
+      "children": [
+       {
+        "type": "box",
+        "label": "Liegender Schenkel",
+        "size": [
+         "schenkelA",
+         "breite",
+         "dicke"
+        ],
+        "center": [
+         "schenkelA / 2 - schenkelA / 2",
+         0,
+         "dicke / 2"
+        ]
+       },
+       {
+        "type": "box",
+        "label": "Stehender Schenkel",
+        "size": [
+         "dicke",
+         "breite",
+         "schenkelB"
+        ],
+        "center": [
+         "-schenkelA / 2 + dicke / 2",
+         0,
+         "schenkelB / 2"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Bohrung liegend 1",
+      "diameter": "loch",
+      "height": "dicke + 2",
+      "center": [
+       "lochXA",
+       "-lochAbstand / 2",
+       "dicke / 2"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Bohrung liegend 2",
+      "diameter": "loch",
+      "height": "dicke + 2",
+      "center": [
+       "lochXA",
+       "lochAbstand / 2",
+       "dicke / 2"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Bohrung stehend 1",
+      "axis": "x",
+      "diameter": "loch",
+      "height": "dicke + 2",
+      "center": [
+       "-schenkelA / 2 + dicke / 2",
+       "-lochAbstand / 2",
+       "lochZB"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Bohrung stehend 2",
+      "axis": "x",
+      "diameter": "loch",
+      "height": "dicke + 2",
+      "center": [
+       "-schenkelA / 2 + dicke / 2",
+       "lochAbstand / 2",
+       "lochZB"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "abstandshalter",
+  "name": "Abstandshalter",
+  "description": "Zylindrische Hülse mit Innenbohrung",
+  "model": {
+   "format": "druckteil-modell",
+   "version": 1,
+   "name": "Zylindrischer Abstandshalter",
+   "parameters": [
+    {
+     "id": "hoehe",
+     "label": "Höhe",
+     "unit": "mm",
+     "value": 10,
+     "min": 0.5,
+     "max": 200,
+     "step": 0.5,
+     "source": "angegeben"
+    },
+    {
+     "id": "aussenDurchmesser",
+     "label": "Außendurchmesser",
+     "unit": "mm",
+     "value": 12,
+     "min": 2,
+     "max": 150,
+     "step": 0.5,
+     "source": "angegeben"
+    },
+    {
+     "id": "innenDurchmesser",
+     "label": "Innenbohrung",
+     "unit": "mm",
+     "value": 5.3,
+     "min": 0.5,
+     "max": "aussenDurchmesser - 1.6",
+     "step": 0.1,
+     "source": "angegeben"
+    }
+   ],
+   "derived": [
+    {
+     "id": "wand",
+     "label": "Wandstärke",
+     "unit": "mm",
+     "expr": "(aussenDurchmesser - innenDurchmesser) / 2"
+    }
+   ],
+   "geometry": {
+    "type": "subtract",
+    "children": [
+     {
+      "type": "cylinder",
+      "label": "Körper",
+      "diameter": "aussenDurchmesser",
+      "height": "hoehe",
+      "center": [
+       0,
+       0,
+       "hoehe / 2"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Bohrung",
+      "diameter": "innenDurchmesser",
+      "height": "hoehe + 2",
+      "center": [
+       0,
+       0,
+       "hoehe / 2"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "u-halter",
+  "name": "U-Halter",
+  "description": "U-Profil mit seitlichen Schraublaschen",
+  "model": {
+   "format": "druckteil-modell",
+   "version": 1,
+   "name": "U-Halter mit Schraublaschen",
+   "description": "U-förmiger Halter für ein 50 mm breites Bauteil, mit zwei seitlichen Schraublaschen.",
+   "parameters": [
+    {
+     "id": "laenge",
+     "label": "Länge",
+     "unit": "mm",
+     "value": 70,
+     "min": 10,
+     "max": 300,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "bauteilBreite",
+     "label": "Bauteilbreite",
+     "unit": "mm",
+     "value": 50,
+     "min": 5,
+     "max": 250,
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "spiel",
+     "label": "Spiel pro Seite",
+     "unit": "mm",
+     "value": 0.5,
+     "min": 0,
+     "max": 5,
+     "step": 0.1,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "wandstaerke",
+     "label": "Wandstärke",
+     "unit": "mm",
+     "value": 3,
+     "min": 1,
+     "max": 10,
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "bodenstaerke",
+     "label": "Bodenstärke",
+     "unit": "mm",
+     "value": 3,
+     "min": 1,
+     "max": 10,
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "wandhoehe",
+     "label": "Wandhöhe über Boden",
+     "unit": "mm",
+     "value": 20,
+     "min": 2,
+     "max": 150,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "laschenBreite",
+     "label": "Laschenbreite (entlang der Länge)",
+     "unit": "mm",
+     "value": 16,
+     "min": 6,
+     "max": "laenge",
+     "step": 1,
+     "source": "vorschlag",
+     "group": "Schraublaschen"
+    },
+    {
+     "id": "laschenAusladung",
+     "label": "Laschenausladung",
+     "unit": "mm",
+     "value": 12,
+     "min": 6,
+     "max": 60,
+     "step": 1,
+     "source": "vorschlag",
+     "group": "Schraublaschen"
+    },
+    {
+     "id": "laschenDicke",
+     "label": "Laschendicke",
+     "unit": "mm",
+     "value": 3,
+     "min": 1.5,
+     "max": "bodenstaerke + wandhoehe",
+     "step": 0.5,
+     "source": "vorschlag",
+     "group": "Schraublaschen"
+    },
+    {
+     "id": "lochDurchmesser",
+     "label": "Bohrungsdurchmesser",
+     "unit": "mm",
+     "value": 4,
+     "min": 1,
+     "max": 20,
+     "step": 0.1,
+     "source": "angegeben",
+     "group": "Schraublaschen"
+    }
+   ],
+   "derived": [
+    {
+     "id": "lichteWeite",
+     "label": "Lichte Weite",
+     "unit": "mm",
+     "expr": "bauteilBreite + 2 * spiel"
+    },
+    {
+     "id": "aussenBreite",
+     "label": "Außenbreite U",
+     "unit": "mm",
+     "expr": "lichteWeite + 2 * wandstaerke"
+    },
+    {
+     "id": "gesamtHoehe",
+     "label": "Gesamthöhe",
+     "unit": "mm",
+     "expr": "bodenstaerke + wandhoehe"
+    },
+    {
+     "id": "laschenMitteX",
+     "expr": "aussenBreite / 2 + laschenAusladung / 2"
+    }
+   ],
+   "constraints": [
+    {
+     "expr": "laschenAusladung - lochDurchmesser",
+     "min": 2,
+     "message": "Die Bohrung ist zu groß für die Laschenausladung (mind. 1 mm Rand je Seite)."
+    },
+    {
+     "expr": "laschenBreite - lochDurchmesser",
+     "min": 2,
+     "message": "Die Bohrung ist zu groß für die Laschenbreite (mind. 1 mm Rand je Seite)."
+    }
+   ],
+   "geometry": {
+    "type": "subtract",
+    "children": [
+     {
+      "type": "union",
+      "children": [
+       {
+        "type": "subtract",
+        "label": "U-Profil",
+        "children": [
+         {
+          "type": "box",
+          "label": "Außenkörper",
+          "size": [
+           "aussenBreite",
+           "laenge",
+           "gesamtHoehe"
+          ],
+          "center": [
+           0,
+           0,
+           "gesamtHoehe / 2"
+          ]
+         },
+         {
+          "type": "box",
+          "label": "Innenraum",
+          "size": [
+           "lichteWeite",
+           "laenge + 2",
+           "wandhoehe + 1"
+          ],
+          "center": [
+           0,
+           0,
+           "bodenstaerke + (wandhoehe + 1) / 2"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "box",
+        "label": "Lasche links",
+        "size": [
+         "laschenAusladung + 0.01",
+         "laschenBreite",
+         "laschenDicke"
+        ],
+        "center": [
+         "-(laschenMitteX - 0.005)",
+         0,
+         "laschenDicke / 2"
+        ]
+       },
+       {
+        "type": "box",
+        "label": "Lasche rechts",
+        "size": [
+         "laschenAusladung + 0.01",
+         "laschenBreite",
+         "laschenDicke"
+        ],
+        "center": [
+         "laschenMitteX - 0.005",
+         0,
+         "laschenDicke / 2"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Bohrung links",
+      "diameter": "lochDurchmesser",
+      "height": "laschenDicke + 2",
+      "center": [
+       "-laschenMitteX",
+       0,
+       "laschenDicke / 2"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Bohrung rechts",
+      "diameter": "lochDurchmesser",
+      "height": "laschenDicke + 2",
+      "center": [
+       "laschenMitteX",
+       0,
+       "laschenDicke / 2"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "kabelhalter",
+  "name": "Kabelhalter",
+  "description": "Drei Kabel einklipsen, seitlich anschrauben",
+  "model": {
+   "format": "druckteil-modell",
+   "version": 1,
+   "name": "Kabelhalter",
+   "description": "Kabelhalter für drei Kabel zum Anschrauben, Kabel werden von oben eingeklipst",
+   "parameters": [
+    {
+     "id": "kabelD",
+     "label": "Kabeldurchmesser",
+     "unit": "mm",
+     "value": 6,
+     "min": 2,
+     "max": 20,
+     "step": 0.1,
+     "source": "angegeben",
+     "group": "Kabel"
+    },
+    {
+     "id": "spiel",
+     "label": "Spiel",
+     "unit": "mm",
+     "value": 0.3,
+     "min": 0,
+     "max": 2,
+     "step": 0.1,
+     "source": "angegeben",
+     "group": "Kabel"
+    },
+    {
+     "id": "abstand",
+     "label": "Kanalabstand",
+     "unit": "mm",
+     "value": 10,
+     "min": 4,
+     "max": 40,
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Kabel",
+     "hint": "Mitte zu Mitte"
+    },
+    {
+     "id": "tiefe",
+     "label": "Tiefe",
+     "unit": "mm",
+     "value": 12,
+     "min": 5,
+     "max": 60,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "boden",
+     "label": "Bodenstärke",
+     "unit": "mm",
+     "value": 2.5,
+     "min": 1,
+     "max": 10,
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Grundform"
+    },
+    {
+     "id": "rand",
+     "label": "Randbreite",
+     "unit": "mm",
+     "value": 8,
+     "min": 4,
+     "max": 30,
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Grundform",
+     "hint": "Seitlicher Rand mit Schraubloch"
+    },
+    {
+     "id": "schraube",
+     "label": "Schraubloch",
+     "unit": "mm",
+     "value": 3.5,
+     "min": 2,
+     "max": 8,
+     "step": 0.1,
+     "source": "angegeben",
+     "group": "Befestigung"
+    },
+    {
+     "id": "einklipsen",
+     "label": "Einklips-Öffnung",
+     "unit": "",
+     "value": 0.85,
+     "min": 0.5,
+     "max": 1,
+     "step": 0.05,
+     "source": "angegeben",
+     "group": "Kabel",
+     "hint": "Öffnung oben als Anteil des Kanaldurchmessers"
+    }
+   ],
+   "derived": [
+    {
+     "id": "kanalD",
+     "label": "Kanal-Ø",
+     "unit": "mm",
+     "expr": "kabelD + 2 * spiel"
+    },
+    {
+     "id": "breiteGes",
+     "label": "Gesamtbreite",
+     "unit": "mm",
+     "expr": "2 * abstand + kanalD + 2 * 1.6 + 2 * rand"
+    },
+    {
+     "id": "hoehe",
+     "expr": "boden + kanalD + 1.6"
+    }
+   ],
+   "constraints": [
+    {
+     "expr": "abstand - kanalD",
+     "min": 1.2,
+     "message": "Kanäle liegen zu dicht – Kanalabstand vergrößern"
+    },
+    {
+     "expr": "rand - schraube",
+     "min": 2,
+     "message": "Schraubloch zu groß für den Rand"
+    }
+   ],
+   "geometry": {
+    "type": "subtract",
+    "children": [
+     {
+      "type": "box",
+      "label": "Körper",
+      "size": [
+       "breiteGes",
+       "tiefe",
+       "hoehe"
+      ],
+      "center": [
+       0,
+       0,
+       "hoehe / 2"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Kanal 1",
+      "axis": "y",
+      "diameter": "kanalD",
+      "height": "tiefe + 2",
+      "center": [
+       "-1 * abstand",
+       "0",
+       "boden + kanalD / 2"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Kanal 2",
+      "axis": "y",
+      "diameter": "kanalD",
+      "height": "tiefe + 2",
+      "center": [
+       "0 * abstand",
+       "0",
+       "boden + kanalD / 2"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Kanal 3",
+      "axis": "y",
+      "diameter": "kanalD",
+      "height": "tiefe + 2",
+      "center": [
+       "1 * abstand",
+       "0",
+       "boden + kanalD / 2"
+      ]
+     },
+     {
+      "type": "box",
+      "label": "Öffnung 1",
+      "size": [
+       "kanalD * einklipsen",
+       "tiefe + 2",
+       "kanalD"
+      ],
+      "center": [
+       "-1 * abstand",
+       "0",
+       "boden + kanalD"
+      ]
+     },
+     {
+      "type": "box",
+      "label": "Öffnung 2",
+      "size": [
+       "kanalD * einklipsen",
+       "tiefe + 2",
+       "kanalD"
+      ],
+      "center": [
+       "0 * abstand",
+       "0",
+       "boden + kanalD"
+      ]
+     },
+     {
+      "type": "box",
+      "label": "Öffnung 3",
+      "size": [
+       "kanalD * einklipsen",
+       "tiefe + 2",
+       "kanalD"
+      ],
+      "center": [
+       "1 * abstand",
+       "0",
+       "boden + kanalD"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Schraubloch links",
+      "diameter": "schraube",
+      "height": "hoehe + 2",
+      "center": [
+       "-(breiteGes / 2 - rand / 2)",
+       0,
+       "hoehe / 2"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Schraubloch rechts",
+      "diameter": "schraube",
+      "height": "hoehe + 2",
+      "center": [
+       "breiteGes / 2 - rand / 2",
+       0,
+       "hoehe / 2"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "gehaeuse",
+  "name": "Gehäuse",
+  "description": "Unterteil mit vier Schraubdomen",
+  "model": {
+   "format": "druckteil-modell",
+   "version": 1,
+   "name": "Gehäuse-Unterteil",
+   "description": "Offene Box mit vier Schraubdomen für einen Deckel",
+   "parameters": [
+    {
+     "id": "innenL",
+     "label": "Innenlänge",
+     "unit": "mm",
+     "value": 80,
+     "min": 20,
+     "max": 250,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Innenmaße"
+    },
+    {
+     "id": "innenB",
+     "label": "Innenbreite",
+     "unit": "mm",
+     "value": 50,
+     "min": 20,
+     "max": 250,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Innenmaße"
+    },
+    {
+     "id": "innenH",
+     "label": "Innenhöhe",
+     "unit": "mm",
+     "value": 25,
+     "min": 5,
+     "max": 150,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Innenmaße"
+    },
+    {
+     "id": "wand",
+     "label": "Wandstärke",
+     "unit": "mm",
+     "value": 2,
+     "min": 1.2,
+     "max": 6,
+     "step": 0.2,
+     "source": "angegeben",
+     "group": "Wände"
+    },
+    {
+     "id": "boden",
+     "label": "Bodenstärke",
+     "unit": "mm",
+     "value": 2,
+     "min": 1.2,
+     "max": 6,
+     "step": 0.2,
+     "source": "angegeben",
+     "group": "Wände"
+    },
+    {
+     "id": "domD",
+     "label": "Dom-Durchmesser",
+     "unit": "mm",
+     "value": 7,
+     "min": 4,
+     "max": 15,
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Schraubdome"
+    },
+    {
+     "id": "domLoch",
+     "label": "Kernloch",
+     "unit": "mm",
+     "value": 2.5,
+     "min": 1,
+     "max": 6,
+     "step": 0.1,
+     "source": "angegeben",
+     "group": "Schraubdome",
+     "hint": "z. B. 2,5 mm für M3-Gewindeformer"
+    }
+   ],
+   "derived": [
+    {
+     "id": "aussenL",
+     "label": "Außenlänge",
+     "unit": "mm",
+     "expr": "innenL + 2 * wand"
+    },
+    {
+     "id": "aussenB",
+     "label": "Außenbreite",
+     "unit": "mm",
+     "expr": "innenB + 2 * wand"
+    },
+    {
+     "id": "aussenH",
+     "label": "Außenhöhe",
+     "unit": "mm",
+     "expr": "innenH + boden"
+    }
+   ],
+   "constraints": [
+    {
+     "expr": "domD - domLoch",
+     "min": 2.4,
+     "message": "Kernloch zu groß für den Dom"
+    },
+    {
+     "expr": "min(innenL, innenB) - 2 * domD",
+     "min": 2,
+     "message": "Innenraum zu klein für die Dome"
+    }
+   ],
+   "geometry": {
+    "type": "subtract",
+    "children": [
+     {
+      "type": "union",
+      "children": [
+       {
+        "type": "subtract",
+        "label": "Schale",
+        "children": [
+         {
+          "type": "box",
+          "size": [
+           "aussenL",
+           "aussenB",
+           "aussenH"
+          ],
+          "center": [
+           0,
+           0,
+           "aussenH / 2"
+          ]
+         },
+         {
+          "type": "box",
+          "size": [
+           "innenL",
+           "innenB",
+           "innenH + 1"
+          ],
+          "center": [
+           0,
+           0,
+           "boden + (innenH + 1) / 2"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "cylinder",
+        "label": "Dom 1",
+        "diameter": "domD",
+        "height": "innenH",
+        "center": [
+         "-1 * (innenL / 2 - domD / 2)",
+         "-1 * (innenB / 2 - domD / 2)",
+         "boden + innenH / 2"
+        ]
+       },
+       {
+        "type": "cylinder",
+        "label": "Dom 2",
+        "diameter": "domD",
+        "height": "innenH",
+        "center": [
+         "1 * (innenL / 2 - domD / 2)",
+         "-1 * (innenB / 2 - domD / 2)",
+         "boden + innenH / 2"
+        ]
+       },
+       {
+        "type": "cylinder",
+        "label": "Dom 3",
+        "diameter": "domD",
+        "height": "innenH",
+        "center": [
+         "-1 * (innenL / 2 - domD / 2)",
+         "1 * (innenB / 2 - domD / 2)",
+         "boden + innenH / 2"
+        ]
+       },
+       {
+        "type": "cylinder",
+        "label": "Dom 4",
+        "diameter": "domD",
+        "height": "innenH",
+        "center": [
+         "1 * (innenL / 2 - domD / 2)",
+         "1 * (innenB / 2 - domD / 2)",
+         "boden + innenH / 2"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Kernloch 1",
+      "diameter": "domLoch",
+      "height": "innenH",
+      "center": [
+       "-1 * (innenL / 2 - domD / 2)",
+       "-1 * (innenB / 2 - domD / 2)",
+       "boden + innenH / 2 + 0.5"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Kernloch 2",
+      "diameter": "domLoch",
+      "height": "innenH",
+      "center": [
+       "1 * (innenL / 2 - domD / 2)",
+       "-1 * (innenB / 2 - domD / 2)",
+       "boden + innenH / 2 + 0.5"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Kernloch 3",
+      "diameter": "domLoch",
+      "height": "innenH",
+      "center": [
+       "-1 * (innenL / 2 - domD / 2)",
+       "1 * (innenB / 2 - domD / 2)",
+       "boden + innenH / 2 + 0.5"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Kernloch 4",
+      "diameter": "domLoch",
+      "height": "innenH",
+      "center": [
+       "1 * (innenL / 2 - domD / 2)",
+       "1 * (innenB / 2 - domD / 2)",
+       "boden + innenH / 2 + 0.5"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "rohrschelle",
+  "name": "Rohrschelle",
+  "description": "Halbschale mit zwei Schraublaschen",
+  "model": {
+   "format": "druckteil-modell",
+   "version": 1,
+   "name": "Rohrschelle",
+   "description": "Halbschale für ein Rohr mit zwei Schraublaschen",
+   "parameters": [
+    {
+     "id": "rohrD",
+     "label": "Rohrdurchmesser",
+     "unit": "mm",
+     "value": 20,
+     "min": 4,
+     "max": 120,
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Rohr"
+    },
+    {
+     "id": "spiel",
+     "label": "Spiel",
+     "unit": "mm",
+     "value": 0.3,
+     "min": 0,
+     "max": 3,
+     "step": 0.1,
+     "source": "angegeben",
+     "group": "Rohr"
+    },
+    {
+     "id": "wand",
+     "label": "Wandstärke",
+     "unit": "mm",
+     "value": 3,
+     "min": 1.5,
+     "max": 10,
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Schelle"
+    },
+    {
+     "id": "breite",
+     "label": "Breite",
+     "unit": "mm",
+     "value": 15,
+     "min": 5,
+     "max": 80,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Schelle"
+    },
+    {
+     "id": "lasche",
+     "label": "Laschenlänge",
+     "unit": "mm",
+     "value": 12,
+     "min": 6,
+     "max": 40,
+     "step": 1,
+     "source": "angegeben",
+     "group": "Laschen"
+    },
+    {
+     "id": "laschenDicke",
+     "label": "Laschendicke",
+     "unit": "mm",
+     "value": 3,
+     "min": 1.5,
+     "max": 10,
+     "step": 0.5,
+     "source": "angegeben",
+     "group": "Laschen"
+    },
+    {
+     "id": "schraube",
+     "label": "Schraubloch",
+     "unit": "mm",
+     "value": 4.5,
+     "min": 2,
+     "max": 10,
+     "step": 0.1,
+     "source": "angegeben",
+     "group": "Laschen"
+    }
+   ],
+   "derived": [
+    {
+     "id": "innenD",
+     "label": "Innendurchmesser",
+     "unit": "mm",
+     "expr": "rohrD + 2 * spiel"
+    },
+    {
+     "id": "aussenD",
+     "expr": "innenD + 2 * wand"
+    }
+   ],
+   "constraints": [
+    {
+     "expr": "lasche - schraube",
+     "min": 3,
+     "message": "Schraubloch zu groß für die Lasche"
+    }
+   ],
+   "geometry": {
+    "type": "subtract",
+    "children": [
+     {
+      "type": "union",
+      "children": [
+       {
+        "type": "cylinder",
+        "label": "Bügel außen",
+        "axis": "y",
+        "diameter": "aussenD",
+        "height": "breite",
+        "center": [
+         0,
+         0,
+         "laschenDicke"
+        ]
+       },
+       {
+        "type": "box",
+        "label": "Laschen",
+        "size": [
+         "aussenD + 2 * lasche",
+         "breite",
+         "laschenDicke"
+        ],
+        "center": [
+         0,
+         0,
+         "laschenDicke / 2"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Rohr",
+      "axis": "y",
+      "diameter": "innenD",
+      "height": "breite + 2",
+      "center": [
+       0,
+       0,
+       "laschenDicke"
+      ]
+     },
+     {
+      "type": "box",
+      "label": "Unterhalb der Druckplatte entfernen",
+      "size": [
+       "aussenD + 2",
+       "breite + 2",
+       "aussenD"
+      ],
+      "center": [
+       0,
+       0,
+       "-aussenD / 2"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Schraubloch links",
+      "diameter": "schraube",
+      "height": "laschenDicke + 2",
+      "center": [
+       "-(aussenD / 2 + lasche / 2)",
+       0,
+       "laschenDicke / 2"
+      ]
+     },
+     {
+      "type": "cylinder",
+      "label": "Schraubloch rechts",
+      "diameter": "schraube",
+      "height": "laschenDicke + 2",
+      "center": [
+       "aussenD / 2 + lasche / 2",
+       0,
+       "laschenDicke / 2"
+      ]
+     }
+    ]
+   }
+  }
+ }
+]

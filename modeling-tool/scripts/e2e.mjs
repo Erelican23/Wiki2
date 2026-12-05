@@ -88,6 +88,21 @@ await field('langlochLaenge').fill('11,5');
 await page.waitForTimeout(400);
 check('Langlochlänge lokal änderbar', (await page.getByTestId('stale').count()) === 0);
 
+// 4b) Vorher/Nachher und Schnittansicht
+await page.getByRole('button', { name: 'Vorher/Nachher' }).last().click();
+check('Vorher/Nachher zeigt Vergleichsleiste', await page.getByTestId('comparebar').isVisible());
+await page.screenshot({ path: join(out, '05b-vergleich.png') });
+await page.getByRole('button', { name: 'Vergleich beenden' }).click();
+check('Vergleich lässt sich beenden', (await page.getByTestId('comparebar').count()) === 0);
+await page.getByRole('button', { name: 'Iso' }).click();
+await page.getByTestId('clip-toggle').click();
+await page.getByTestId('clipbar').getByRole('button', { name: 'Y' }).click();
+const clipLabel = await page.getByTestId('clipbar').innerText();
+check('Schnittansicht mit Achse und Position', /Y = 0 mm/.test(clipLabel), clipLabel.replace(/\n/g, ' '));
+await page.screenshot({ path: join(out, '05c-schnitt.png') });
+await page.getByTestId('clip-toggle').click();
+check('Schnitt lässt sich ausschalten', (await page.getByTestId('clipbar').count()) === 0);
+
 // 5) STL-Export = Vorschau
 const dlStl = page.waitForEvent('download');
 await page.getByRole('button', { name: 'STL exportieren' }).click();
@@ -99,6 +114,15 @@ const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity
 for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) for (let c = 0; c < 3; c++) { const v = buf.readFloatLE(84 + t * 50 + 12 + (k * 3 + c) * 4); mn[c] = Math.min(mn[c], v); mx[c] = Math.max(mx[c], v); }
 const stlSize = mx.map((v, i) => Math.round((v - mn[i]) * 100) / 100);
 check('STL-Maße = angezeigte Außenmaße', stlSize.join() === '81.6,70,23', `${stlSize.join(' × ')} mm, ${n} Dreiecke`);
+
+// 5b) 3MF-Export
+await page.getByTestId('export-more').click();
+const dl3 = page.waitForEvent('download');
+await page.getByTestId('export-menu').getByRole('button', { name: /3MF/ }).click();
+const p3 = join(out, 'export.3mf');
+await (await dl3).saveAs(p3);
+const b3 = readFileSync(p3);
+check('3MF-Export ist ZIP mit 3D/3dmodel.model', b3.subarray(0, 2).toString() === 'PK' && b3.includes('3D/3dmodel.model') && b3.includes('unit="millimeter"'), `${b3.length} Bytes`);
 
 // 6) Speichern, neu laden, öffnen
 const paramsBefore = await page.locator('input[data-param]').evaluateAll((els) => els.map((e) => `${e.dataset.param}=${e.value}`).join(';'));
@@ -153,6 +177,16 @@ if (logDir) {
   await page.getByTestId('progress').waitFor({ state: 'detached', timeout: 60000 });
   check('Antwort per Schaltfläche gesendet', cliCalls() === before + 1 && /Antwort des Nutzers: 60 × 40 × 20 mm/.test(readFileSync(join(logDir, readdirSync(logDir).sort().at(-1)), 'utf8')));
 }
+
+// 9) Vorlagen-Galerie: sofort bearbeitbar, ohne Claude
+const callsBeforeTpl = cliCalls();
+await page.getByTestId('templates').click();
+await page.getByTestId('gallery').waitFor();
+await page.waitForTimeout(800);
+await page.screenshot({ path: join(out, '09-vorlagen.png') });
+await page.getByTestId('gallery').locator('.tcard').filter({ hasText: 'Winkel' }).first().click();
+await page.waitForTimeout(300);
+check('Vorlage geladen, ohne Claude-Aufruf', (await page.getByTestId('gallery').count()) === 0 && (await page.locator('input[data-param]').count()) >= 3 && cliCalls() === callsBeforeTpl, await dims());
 
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));
 await browser.close();

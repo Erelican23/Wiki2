@@ -223,3 +223,32 @@ button.badge:hover{outline:1px solid currentColor}
 .cli-box{border-radius:8px;padding:10px 12px;font-size:13px;display:flex;flex-direction:column;gap:3px}
 .cli-box.ok{background:var(--ok-bg)}
 .cli-box.bad{background:var(--err-bg)}
+.modal.wide{width:880px}
+.modal-head{display:flex;align-items:center;justify-content:space-between}
+.modal-head h2{margin:0}
+.tgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}
+.modal .tcard{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;border:1px solid var(--line);background:var(--panel-2);border-radius:12px;padding:10px;transition:border-color .15s,transform .15s}
+.modal .tcard:hover{border-color:var(--accent);transform:translateY(-1px)}
+.tcard .thumb{width:100%;aspect-ratio:1.3;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 35%,var(--panel) 0%,var(--panel-2) 80%);border-radius:8px;margin-bottom:6px;overflow:hidden}
+.tcard .thumb img{width:100%;height:100%;object-fit:contain}
+.tcard span{font-size:12px;color:var(--muted);line-height:1.4}
+.tcard small{font-size:11px;color:var(--faint)}
+.inrow{display:flex;gap:6px}
+.inrow .txt{flex:1}
+.check-row{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0 8px}
+.tolgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}
+.tolf{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.tolf .num{width:96px}
+.hint.err{color:var(--err)}
+.view .clipbar{bottom:62px;left:50%;transform:translateX(-50%);padding:6px 10px;gap:8px;font-size:12.5px}
+.clipbar input[type=range]{width:220px;accent-color:var(--dim)}
+.clipbar .seg{margin:0}
+.clipbar .seg button{padding:2px 8px}
+.comparebar{top:60px;left:12px;padding:6px 10px;gap:10px;font-size:12.5px}
+.comparebar .sw{width:10px;height:10px;border-radius:3px;display:inline-block}
+.comparebar button{border:1px solid var(--line-2);background:var(--panel);border-radius:6px;padding:2px 8px;font-size:12px}
+.menu.export{left:auto;right:0;min-width:240px}
+.dropdown .btn.primary.caret{margin-left:1px;width:26px;border-top-left-radius:0;border-bottom-left-radius:0}
+.dropdown .btn.primary:has(+ .caret){border-top-right-radius:0;border-bottom-right-radius:0}
+.empty .btn{margin:6px auto 0;pointer-events:auto}
+.clipbar .num-label{white-space:nowrap;min-width:84px}

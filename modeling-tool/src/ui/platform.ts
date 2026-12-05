@@ -14,6 +14,7 @@ interface DesktopApi {
   pickFile(o: { filters: { name: string; extensions: string[] }[] }): Promise<string | null>;
   tempWrite(name: string, data: ArrayBuffer): Promise<string>;
   readImage(): Promise<{ name: string; dataUrl: string } | null>;
+  detectSlicer(): Promise<string | null>;
 }
 
 export const desktop: DesktopApi | undefined = (window as unknown as { desktop?: DesktopApi }).desktop;

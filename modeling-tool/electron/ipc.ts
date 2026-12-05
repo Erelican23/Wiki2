@@ -54,6 +54,11 @@ export function registerIpc() {
     writeFileSync(p, Buffer.from(data));
     return p;
   });
+  ipcMain.handle('detectSlicer', () => {
+    const pf = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'Programs')].filter(Boolean) as string[];
+    const cands = pf.flatMap((d) => [join(d, 'Bambu Studio', 'bambu-studio.exe'), join(d, 'OrcaSlicer', 'orca-slicer.exe'), join(d, 'Prusa3D', 'PrusaSlicer', 'prusa-slicer.exe'), join(d, 'UltiMaker Cura', 'UltiMaker-Cura.exe')]);
+    return cands.find((c) => existsSync(c)) ?? null;
+  });
   ipcMain.handle('readImage', async () => {
     const r = await dialog.showOpenDialog(win(), { filters: [{ name: 'Bilder', extensions: ['png', 'jpg', 'jpeg', 'webp'] }], properties: ['openFile'] });
     if (r.canceled || !r.filePaths[0]) return null;

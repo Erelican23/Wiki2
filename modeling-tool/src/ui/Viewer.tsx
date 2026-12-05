@@ -16,15 +16,19 @@ export interface ViewerProps {
   showDims: boolean;
   showEdges: boolean;
   showGrid: boolean;
+  /** Vergleich: früherer Stand als transparente Überlagerung */
+  ghost?: Float32Array | null;
+  /** Schnittansicht: Achse und Position (0..1 über die Bounding Box) */
+  clip?: { axis: 'x' | 'y' | 'z'; pos: number; flip: boolean } | null;
 }
 
 interface Ctx {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.OrthographicCamera; controls: OrbitControls;
-  mesh: THREE.Mesh; edges: THREE.LineSegments; grid: THREE.Group; dims: THREE.Group; render: () => void;
+  mesh: THREE.Mesh; back: THREE.Mesh; ghost: THREE.Mesh; ghostEdges: THREE.LineSegments; edges: THREE.LineSegments; grid: THREE.Group; dims: THREE.Group; plane: THREE.Plane; render: () => void;
 }
 
 export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(props, ref) {
-  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid } = props;
+  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip } = props;
   const host = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const ctx = useRef<Ctx | null>(null);
@@ -34,6 +38,8 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
   useEffect(() => {
     const el = host.current!;
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    renderer.localClippingEnabled = true;
+    const plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
     renderer.setPixelRatio(window.devicePixelRatio);
     el.prepend(renderer.domElement);
     const scene = new THREE.Scene();
@@ -47,11 +53,16 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     const sun = new THREE.DirectionalLight(0xffffff, 2.1); sun.position.set(0.5, -1, 1.6); scene.add(sun);
     const fill = new THREE.DirectionalLight(0xffffff, 0.7); fill.position.set(-1, 0.6, 0.4); scene.add(fill);
     scene.add(camera);
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#6f9ff7', roughness: 0.55, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#6f9ff7', roughness: 0.55, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: THREE.FrontSide }));
+    // Rückseiten sind nur im Schnitt sichtbar und markieren die Schnittfläche
+    const back = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ color: '#e0662b', side: THREE.BackSide }));
+    const ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#f08a3c', transparent: true, opacity: 0.22, depthWrite: false }));
+    const ghostEdges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#e0662b', transparent: true, opacity: 0.8 }));
+    ghost.renderOrder = 2; ghostEdges.renderOrder = 3;
     const edges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#1e3a6e', transparent: true, opacity: 0.5 }));
     const grid = new THREE.Group();
     const dims = new THREE.Group();
-    scene.add(grid, mesh, edges, dims);
+    scene.add(grid, mesh, back, edges, ghost, ghostEdges, dims);
     const render = () => {
       renderer.render(scene, camera);
       const w = el.clientWidth, h = el.clientHeight;
@@ -70,7 +81,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
-    ctx.current = { renderer, scene, camera, controls, mesh, edges, grid, dims, render };
+    ctx.current = { renderer, scene, camera, controls, mesh, back, ghost, ghostEdges, edges, grid, dims, plane, render };
     if (import.meta.env.DEV) (window as unknown as { __viewer: unknown }).__viewer = { camera, controls, render };
     resize();
     return () => { ro.disconnect(); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); ctx.current = null; };
@@ -88,6 +99,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
       boxRef.current = g.boundingBox!.clone();
     }
     c.mesh.geometry = g;
+    c.back.geometry = g;
     c.edges.geometry = g.getAttribute('position') ? new THREE.EdgesGeometry(g, 25) : new THREE.BufferGeometry();
     c.render();
   }, [triangles]);
@@ -102,6 +114,30 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     rebuildDims(c.dims, labels.current!, labelPos, bbox, showDims);
     c.render();
   }, [stale, dark, showEdges, showGrid, showDims, bbox, triangles]);
+
+  useEffect(() => {
+    const c = ctx.current; if (!c) return;
+    c.ghost.geometry.dispose(); c.ghostEdges.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    if (ghost && ghost.length) { g.setAttribute('position', new THREE.BufferAttribute(ghost, 3)); g.computeVertexNormals(); }
+    c.ghost.geometry = g;
+    c.ghostEdges.geometry = g.getAttribute('position') ? new THREE.EdgesGeometry(g, 25) : new THREE.BufferGeometry();
+    c.render();
+  }, [ghost]);
+
+  useEffect(() => {
+    const c = ctx.current; if (!c) return;
+    const mats = [c.mesh.material, c.back.material, c.edges.material, c.ghost.material, c.ghostEdges.material] as THREE.Material[];
+    c.back.visible = !!clip;
+    if (clip && bbox) {
+      const i = { x: 0, y: 1, z: 2 }[clip.axis];
+      const at = bbox.min[i] + (bbox.max[i] - bbox.min[i]) * clip.pos;
+      const n = new THREE.Vector3(); n.setComponent(i, clip.flip ? 1 : -1);
+      c.plane.set(n, clip.flip ? -at : at);
+      mats.forEach((m) => { m.clippingPlanes = [c.plane]; m.needsUpdate = true; });
+    } else mats.forEach((m) => { m.clippingPlanes = null; m.needsUpdate = true; });
+    c.render();
+  }, [clip, bbox, triangles, ghost]);
 
   const setView = (v: ViewName) => {
     const c = ctx.current; if (!c) return;

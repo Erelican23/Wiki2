@@ -6,6 +6,8 @@ import { evaluateModel, triangulate, type EvalSuccess } from '../core/geometry';
 import { defaultValues, type Frage, type ModelDoc } from '../core/model';
 import { makeProject, parseProject } from '../core/project';
 import { trianglesToStl } from '../core/stl';
+import { trianglesTo3mf } from '../core/threemf';
+import { Gallery, type Template } from './Gallery';
 import { ApiError, backendStatus, generateModel, getSettings, loadAutosave, putSettings, storeAutosave, type AppSettings } from './api';
 import { Assistant, type ChatEntry } from './Assistant';
 import { Icon } from './icons';
@@ -55,6 +57,10 @@ export function App() {
   const [image, setImage] = useState<{ name: string; dataUrl: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [computeMs, setComputeMs] = useState<number | null>(null);
+  const [showGallery, setShowGallery] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [compare, setCompare] = useState<{ triangles: Float32Array; label: string } | null>(null);
+  const [clip, setClip] = useState<{ axis: 'x' | 'y' | 'z'; pos: number; flip: boolean } | null>(null);
   const undoStack = useRef<Snap[]>([]);
   const redoStack = useRef<Snap[]>([]);
   const [, forceHist] = useState(0);
@@ -74,6 +80,13 @@ export function App() {
     desktop?.recent().then(setRecent);
   }, [refreshCli]);
   useEffect(() => { document.body.classList.toggle('dark', dark); }, [dark]);
+  useEffect(() => {
+    const h = (e: Event) => notify(String((e as CustomEvent).detail));
+    window.addEventListener('druckteil-toast', h);
+    return () => window.removeEventListener('druckteil-toast', h);
+  }, []);
+  // Vergleich endet, sobald sich das Modell ändert (z. B. neues Projekt)
+  useEffect(() => { if (!shown) { setCompare(null); setClip(null); } }, [shown]);
 
   // ---------- Geometrie ----------
   const compute = (m: ModelDoc, v: Record<string, number>) => {
@@ -229,8 +242,41 @@ export function App() {
   };
   const exportStl = async () => {
     if (!shown) return;
+    setShowExport(false);
     const target = await saveAs(`${fileName(title)}.stl`, trianglesToStl(shown.triangles, shown.model.name), 'stl');
     if (target) notify(`STL exportiert: ${baseName(target)}`);
+  };
+  const make3mf = () => { const b = trianglesTo3mf(shown!.triangles, shown!.model.name); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer; };
+  const export3mf = async () => {
+    if (!shown) return;
+    setShowExport(false);
+    const target = await saveAs(`${fileName(title)}.3mf`, make3mf(), '3mf');
+    if (target) notify(`3MF exportiert: ${baseName(target)}`);
+  };
+  const openInSlicer = async () => {
+    if (!shown || !desktop) return;
+    setShowExport(false);
+    const file = await desktop.tempWrite(`${fileName(title)}.3mf`, make3mf());
+    let slicer = settings.slicerPath || null;
+    if (!slicer) slicer = await desktop.detectSlicer();
+    const err = slicer ? await desktop.openWith(slicer, file) : await desktop.openPath(file);
+    if (err) notify(`Slicer konnte nicht gestartet werden: ${err}`);
+    else notify(slicer ? `An ${baseName(slicer).replace(/\.exe$/i, '')} übergeben` : 'Mit dem Standardprogramm für 3MF geöffnet');
+  };
+  const pickTemplate = (t: Template) => {
+    setShowGallery(false);
+    const before = snap();
+    const errs = adopt(t.model, defaultValues(t.model), { fit: true, lockedIds: [] });
+    if (errs) { notify('Vorlage konnte nicht berechnet werden.'); return; }
+    if (before) pushUndo(before);
+    setTitle(t.name); setProjectPath(null); setQuestion(null); setMode('aendern'); setSaveState('ungesichert');
+    setChat([{ id: nid(), role: 'assistant', kind: 'info', text: `Vorlage „${t.name}“ geladen. Ändere die Maße rechts oder beschreibe eine konstruktive Änderung.` }]);
+  };
+  const startCompare = (sid: number) => {
+    const s = snapshots.current.get(sid); if (!s) return;
+    const r = evaluateModel(s.model, s.values);
+    if (!r.ok) { notify('Der frühere Stand lässt sich nicht mehr berechnen.'); return; }
+    setCompare({ triangles: triangulate(r.geom), label: s.model.name });
   };
   const newProject = () => {
     if (shown) pushUndo();
@@ -289,6 +335,7 @@ export function App() {
 
   return (
     <div className="shell">
+      {showGallery && <Gallery onPick={pickTemplate} onClose={() => setShowGallery(false)} />}
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} onSaved={() => { refreshCli(); getSettings().then((s) => setSettings(s.settings)); }} />}
       <header className="top">
         <div className="logo"><Icon name="cube" /></div>
@@ -305,6 +352,7 @@ export function App() {
         <button className="btn ghost icon" title="Wiederholen (Strg+Y)" onClick={redo} disabled={!redoStack.current.length}><Icon name="redo" /></button>
         <div className="sep" />
         <button className="btn ghost" title="Neues Projekt (Strg+N)" onClick={newProject}><Icon name="plus" />Neu</button>
+        <button className="btn ghost" title="Vorlagen" onClick={() => setShowGallery(true)} data-testid="templates"><Icon name="template" />Vorlagen</button>
         <div className="dropdown">
           <button className="btn ghost" title="Projekt öffnen (Strg+O)" onClick={open}><Icon name="folder" />Öffnen</button>
           {isDesktop && recent.length > 0 && <button className="btn ghost icon caret" title="Zuletzt geöffnet" onClick={() => setShowRecent((s) => !s)}><Icon name="chev" size={12} /></button>}
@@ -316,7 +364,17 @@ export function App() {
           )}
         </div>
         <button className="btn ghost" title="Speichern (Strg+S), Speichern unter (Strg+Umschalt+S)" onClick={() => save()} disabled={!shown}><Icon name="save" />Speichern</button>
-        <button className="btn primary" title="STL exportieren (Strg+E)" onClick={exportStl} disabled={!shown}><Icon name="down" />STL exportieren</button>
+        <div className="dropdown">
+          <button className="btn primary" title="STL exportieren (Strg+E)" onClick={exportStl} disabled={!shown}><Icon name="down" />STL exportieren</button>
+          <button className="btn primary icon caret" title="Weitere Exportformate" onClick={() => setShowExport((s) => !s)} disabled={!shown} data-testid="export-more"><Icon name="chev" size={12} /></button>
+          {showExport && (
+            <div className="menu export" onMouseLeave={() => setShowExport(false)} data-testid="export-menu">
+              <button onClick={exportStl}><Icon name="down" />STL (mm)<span>Strg+E</span></button>
+              <button onClick={export3mf}><Icon name="down" />3MF (mm)<span>mit Einheit</span></button>
+              {isDesktop && <button onClick={openInSlicer}><Icon name="printer" />Im Slicer öffnen<span>3MF</span></button>}
+            </div>
+          )}
+        </div>
         <div className="sep" />
         <button className="btn ghost icon" title={dark ? 'Helles Design' : 'Dunkles Design'} onClick={toggleTheme}><Icon name={dark ? 'sun' : 'moon'} /></button>
         <button className="btn ghost icon" title="Einstellungen" onClick={() => setShowSettings(true)} data-testid="settings"><Icon name="gear" /></button>
@@ -326,12 +384,12 @@ export function App() {
         <Assistant chat={chat} busy={busy} busyStep={busyStep} hasModel={!!shown} mode={mode} pendingQuestion={!!question} cliOk={cli === undefined || cliOk}
           image={image} examples={examples} onMode={setMode} onSend={send} onCancel={() => abortRef.current?.abort()}
           onUndoTo={(id) => { const s = snapshots.current.get(id); if (s) { pushUndo(); restore(s); notify('Änderung zurückgenommen'); } }}
-          onCompare={() => notify('Vorher/Nachher folgt in Stufe 2')}
+          onCompare={startCompare}
           onPickImage={pickImage} onClearImage={() => setImage(null)} onDismissQuestion={() => { setQuestion(null); setChat((c) => c.map((e) => (e.role === 'assistant' && e.kind === 'question' ? { ...e, answered: true } : e))); }}
           onOpenSettings={() => setShowSettings(true)} />
 
         <main className="view">
-          <Viewer ref={viewer} triangles={shown?.triangles ?? null} bbox={shown?.result.bbox ?? null} fitKey={fitKey} stale={stale} dark={dark} showDims={showDims} showEdges={showEdges} showGrid={showGrid} />
+          <Viewer ref={viewer} triangles={shown?.triangles ?? null} bbox={shown?.result.bbox ?? null} fitKey={fitKey} stale={stale} dark={dark} showDims={showDims && !clip} showEdges={showEdges} showGrid={showGrid} ghost={compare?.triangles ?? null} clip={clip} />
           <div className="float card views">
             {([['iso', 'cube', 'Iso'], ['top', 'top', 'Oben'], ['front', 'front', 'Vorne'], ['side', 'side', 'Seite']] as const).map(([v, ic, l]) => (
               <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)} title={`${l} (${['iso', 'top', 'front', 'side'].indexOf(v) + 1})`}><Icon name={ic} />{l}</button>
@@ -350,6 +408,26 @@ export function App() {
               <button className={showDims ? 'on' : ''} onClick={() => setShowDims((s) => !s)}><Icon name="ruler" />Maße</button>
               <button className={showEdges ? 'on' : ''} onClick={() => setShowEdges((s) => !s)}><Icon name="edges" />Kanten</button>
               <button className={showGrid ? 'on' : ''} onClick={() => setShowGrid((s) => !s)}><Icon name="grid" />Druckplatte</button>
+              <button className={clip ? 'on' : ''} onClick={() => setClip((c) => (c ? null : { axis: 'x', pos: 0.5, flip: false }))} data-testid="clip-toggle"><Icon name="cut" />Schnitt</button>
+            </div>
+          )}
+          {shown && clip && (
+            <div className="float card clipbar" data-testid="clipbar">
+              <b>Schnitt</b>
+              <div className="seg">
+                {(['x', 'y', 'z'] as const).map((a) => <button key={a} className={clip.axis === a ? 'on' : ''} onClick={() => setClip({ ...clip, axis: a })}>{a.toUpperCase()}</button>)}
+              </div>
+              <input type="range" min={0} max={1} step={0.005} value={clip.pos} onChange={(e) => setClip({ ...clip, pos: Number(e.target.value) })} aria-label="Schnittposition" />
+              <span className="num-label">{(() => { const i = { x: 0, y: 1, z: 2 }[clip.axis]; const b = shown.result.bbox; return `${clip.axis.toUpperCase()} = ${fmt(b.min[i] + (b.max[i] - b.min[i]) * clip.pos)} mm`; })()}</span>
+              <button className="btn ghost icon" title="Seite wechseln" onClick={() => setClip({ ...clip, flip: !clip.flip })}><Icon name="compare" /></button>
+              <button className="btn ghost icon" title="Schnitt beenden" onClick={() => setClip(null)}><Icon name="x" /></button>
+            </div>
+          )}
+          {shown && compare && (
+            <div className="float card comparebar" data-testid="comparebar">
+              <span><span className="sw" style={{ background: '#6f9ff7' }} /> Jetzt</span>
+              <span><span className="sw" style={{ background: '#f08a3c' }} /> Vorher</span>
+              <button onClick={() => setCompare(null)}>Vergleich beenden</button>
             </div>
           )}
           {stale && (
@@ -363,6 +441,7 @@ export function App() {
             <div className="empty">
               <Icon name="cube" size={40} />
               <p>Beschreibe links ein Bauteil – oder öffne ein gespeichertes Projekt.</p>
+              <button className="btn" onClick={() => setShowGallery(true)}><Icon name="template" />Mit einer Vorlage beginnen</button>
               <p className="small">Linke Maustaste drehen · Rechte Maustaste verschieben · Mausrad zoomen</p>
             </div>
           )}

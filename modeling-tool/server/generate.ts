@@ -2,6 +2,7 @@ import { evaluateModel } from '../src/core/geometry';
 import { defaultValues, validateResponse, type GenerationResponse } from '../src/core/model';
 import { askClaude, extractJson } from './claude';
 import { buildPrompt, buildRepairPrompt, type GenerateRequest } from './prompt';
+import { loadSettings } from './settings';
 
 export interface GenerateResult {
   response: GenerationResponse;
@@ -26,7 +27,7 @@ export function checkOutput(text: string): { ok: true; value: GenerationResponse
 
 export async function generate(req: GenerateRequest, log: (s: string) => void = () => {}): Promise<GenerateResult> {
   const t0 = Date.now();
-  const prompt = buildPrompt(req);
+  const prompt = buildPrompt(req, loadSettings().tolerances);
   let current = prompt;
   let lastErrors: string[] = [];
   for (let attempt = 1; attempt <= 2; attempt++) {

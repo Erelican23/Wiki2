@@ -103,8 +103,12 @@ export interface GenerateRequest {
   image?: string;
 }
 
-export function buildPrompt(req: GenerateRequest): string {
-  const parts = [FORMAT_SPEC, '', '## Aufgabe'];
+export interface Tolerances { fit: number; loose: number; screw: number; nozzle: number }
+
+export function buildPrompt(req: GenerateRequest, tol?: Tolerances | null): string {
+  const parts = [FORMAT_SPEC];
+  if (tol) parts.push('', '## Toleranzprofil des Nutzers', `Wenn der Nutzer kein Spiel nennt, verwende: Passung (spielfrei steckbar) ${tol.fit} mm pro Seite, lose Passung ${tol.loose} mm pro Seite, Schrauben-Durchgangsloch Nenndurchmesser + ${tol.screw} mm. Düse ${tol.nozzle} mm: Wände möglichst als Vielfaches davon, mindestens ${2 * tol.nozzle} mm. Solche ergänzten Werte sind source "vorschlag".`);
+  parts.push('', '## Aufgabe');
   if (req.model) {
     const current = { ...req.model, parameters: req.model.parameters.map((p) => ({ ...p, value: req.values?.[p.id] ?? p.value })) };
     parts.push('Ändere das folgende bestehende Modell gemäß dem Änderungswunsch des Nutzers.');
