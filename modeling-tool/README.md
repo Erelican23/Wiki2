@@ -48,16 +48,32 @@ Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
 
 ## Funktionen
 
-- **Assistent (links):** neues Bauteil oder Änderung per Text, optional mit Foto/Skizze (Knopf, Strg+V oder ins Fenster ziehen).
-  Rückfragen mit Antwort-Schaltflächen, Fortschritt mit Abbrechen, Änderungsliste je Schritt mit „Rückgängig“ und „Vorher/Nachher“.
-- **3D-Ansicht (Mitte):** Iso/Oben/Vorne/Seite (1–4, F), Maßlinien, Kanten, Druckplatte, **Schnitt** entlang X/Y/Z,
-  **Messen** (M; zwei Punkte, Ecken rasten ein, Esc beendet), Vergleich mit früherem Stand als orange Überlagerung.
-- **Parameter (rechts):** Suche, Gruppen, Schieberegler, Pfeiltasten (Umschalt = ×10), Zurücksetzen, Vorschlagswerte übernehmen,
-  **Sperren** (Claude darf gesperrte Maße nicht ändern), abgeleitete Maße, **Druckbarkeits-Check** (Körper, Auflage, Überhänge, dünnste Stelle).
-- **Elemente (Reiter rechts):** Durchgangsbohrung, Senkbohrung, Zylinderkopf-Senkung, Muttertasche, Einschmelzmutter, Kernloch
-  (M2–M8), rundes Loch, Langloch, Rechtecktasche, Zapfen per **Drag & Drop** (oder Klick + Klick) auf eine ebene, achsparallele
-  Fläche. Die Fläche wird einem Quader bzw. einer Zylinder-Stirnseite im Modell zugeordnet; die Position wird als Abstand zur
-  Flächenmitte als Formel gespeichert und wandert bei Maßänderungen mit. Elemente lassen sich rechts wieder entfernen (×).
+Aufbau „Werkbank“: Kopfzeile oben, **Verlauf** links (einklappbar), **Modell** mit Eingabezeile in der Mitte, **Bauteil** rechts.
+Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippen, öffnen, importieren, zuletzt bearbeitet).
+
+- **Kopfzeile:** Projektmenü (Neu, Vorlage, Öffnen, Zuletzt geöffnet, Import, Speichern, Tastenkürzel, Einstellungen), Titel mit
+  Speicherstand, Rückgängig/Wiederholen, eine Primäraktion „An &lt;Slicer&gt;“ (ohne Slicer: „STL exportieren“; das zuletzt
+  gewählte Format wird Standard) mit Menü für STL und 3MF.
+- **Verlauf (links):** eine Zeitleiste für alles: Erzeugen, KI-Änderungen mit Änderungsliste, Maßänderungen (schnelle Änderungen
+  am selben Maß werden zusammengefasst), Elemente, Importe, Exporte („STL exportiert, Stand 4 · 81,6 × 70 × 23 mm“), Rückfragen
+  mit Antwort-Schaltflächen und Fehler mit aufklappbaren Details. „Zurück zu hier“ stellt einen Stand wieder her (selbst
+  rückgängig machbar), „Vorher zeigen“ legt den früheren Stand orange über das Modell. Strg+Z/Y laufen über denselben Verlauf.
+  Der Verlauf wird im Projekt gespeichert. „Neu“, Vorlage, Öffnen und Import lassen das vorige Bauteil zurückholen (Strg+Z).
+- **Eingabezeile (unter dem Modell):** Änderung beschreiben (Enter sendet), Bild anhängen (Knopf, Strg+V, ins Fenster ziehen),
+  „Neues Bauteil“, Claude-Status. Klingt ein Text nach einem neuen Teil, fragt ein Hinweis „Neues Bauteil anlegen“ oder
+  „Als Änderung senden“; einen Modusschalter gibt es nicht mehr.
+- **Modell (Mitte):** Werkzeugleiste mit genau einem aktiven Werkzeug: Drehen (V), **Einfügen** (I), **Messen** (M), **Schnitt** (S);
+  Esc beendet. Oben links Außenmaße, lichte Weite und Druckbarkeits-Plakette, oben rechts Ansichten (1–4, F) und „Anzeige“
+  (Maße, Kanten, Druckplatte). Modell in mattem Grau, Petrol für Auswahl, Orange nur für Maße, Messen und Schnitt.
+- **Einfügen:** Ausklapper im Modell mit Schraubengröße M2–M8, **Bohrungsdurchmesser Ø** (vorbelegt mit dem Normwert,
+  frei änderbar, Grenze unter Kopf bzw. Mutter) und den Elementen Durchgangsbohrung, Senkbohrung, Zylinderkopf-Senkung,
+  Muttertasche, Einschmelzmutter, Kernloch, rundes Loch, Langloch, Rechtecktasche, Zapfen. Fläche anklicken oder Element
+  hinziehen; das Werkzeug bleibt für weitere Elemente aktiv. Position (Abstand zur Flächenmitte) und Durchmesser erscheinen
+  rechts als Maße und wandern bei Maßänderungen mit. Funktioniert auch auf Flächen, deren Größe von abgeleiteten Maßen abhängt.
+- **Bauteil (rechts):** Vorschlagswerte von Claude gepunktet unterstrichen plus „Vorschläge übernehmen“, Elemente-Liste mit
+  Entfernen, Maße als kompakte Zeilen (Regler erscheint am aktiven Feld, Pfeiltasten, Umschalt = ×10, Zurücksetzen,
+  **Schloss** immer sichtbar), abgeleitete Maße, Druckbarkeit. Ungültige Eingaben: Vorschau bleibt beim letzten gültigen Stand,
+  „Eingabe verwerfen“ setzt zurück.
 - **Import:** STL (binär/ASCII), OBJ, 3MF und STEP (über OpenCascade/occt-import-js, WASM, offline). Das Netz wird mittig auf die
   Druckplatte gestellt, auf Geschlossenheit geprüft und als fester Grundkörper (`mesh`-Knoten) mit Skalierung und Drehung als
   Parameter übernommen. Bohrungen/Anbauten per Drag & Drop (feste Koordinaten) oder per Prompt; Claude bekommt nur die Kenndaten
@@ -66,10 +82,12 @@ Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
   3MF: auch komprimierte Projekte aus Bambu Studio, OrcaSlicer und PrusaSlicer; Komponenten (auch in Unterdateien) und
   Transformationen werden angewandt, Modifier-, Negativ- und Stützvolumen ignoriert, die Einheit beachtet. Bei mehreren
   Objekten wählst du eines oder übernimmst alle zusammen.
-- **Vorlagen:** 8 sofort bearbeitbare Bauteile ohne Wartezeit.
-- **Dateien:** Projekt speichern/öffnen (Strg+S/O, zuletzt geöffnet), automatische Sicherung, Rückgängig/Wiederholen (Strg+Z/Y),
-  Export **STL** und **3MF** (mm), **Im Slicer öffnen** (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura werden gefunden).
-- **Einstellungen:** CLI-Pfad (automatisch erkannt), Modell, **Toleranzprofil** (Passungen, Schraubenspiel, Düse; geht an Claude), Slicer, Design.
+- **Vorlagen:** 8 sofort bearbeitbare Bauteile ohne Wartezeit (Startansicht oder Projektmenü).
+- **Dateien:** Projektformat v2 mit Verlauf (v1 wird weiter gelesen), automatische Sicherung, Export **STL** und **3MF** (mm),
+  Übergabe an den Slicer (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura werden gefunden).
+- **Einstellungen:** Farbschema (wie System, hell, dunkel), CLI-Pfad, Modell, **Toleranzprofil**, Slicer.
+- **Tastatur und Zugänglichkeit:** alle Symbolknöpfe mit Namen und Tooltip samt Kürzel, Dialoge mit Esc und Fokusfalle (Radix),
+  Sprunglink „Zu den Maßen springen“, Übersicht der Kürzel mit `?`. Mindestfenster 1000 × 640.
 
 ## Wie die App die Claude-Code-CLI verwendet
 
@@ -109,8 +127,10 @@ npm run typecheck
 npm run acceptance   # Abnahmeablauf gegen die ECHTE CLI (U-Halter, Spiel 0,8, Langlöcher, Speichern, Abstandshalter)
 ```
 
-`scripts/e2e.mjs` prüft denselben Ablauf im Browser (Playwright muss installiert sein), z. B. mit der Attrappe:
-`CLAUDE_CLI=$PWD/tests/fake-claude.mjs FAKE_CLAUDE_LOG=/tmp/log npm start` und dann `FAKE_CLAUDE_LOG=/tmp/log node scripts/e2e.mjs /tmp/e2e`.
+`scripts/e2e.mjs` prüft die Abläufe im Browser (67 Prüfungen; Playwright muss installiert sein), z. B. mit der Attrappe:
+`CLAUDE_CLI=$PWD/tests/fake-claude.mjs FAKE_CLAUDE_LOG=/tmp/log DRUCKTEIL_SETTINGS=/tmp/dk/settings.json npm start` und dann
+`FAKE_CLAUDE_LOG=/tmp/log node scripts/e2e.mjs /tmp/e2e`. `node scripts/ui-check.mjs /tmp/ui` macht Screenshots bei 1024, 1280,
+1440 und 1920 px (hell und dunkel) und prüft mit axe-core (WCAG 2.1 AA).
 
 ## Grenzen
 
@@ -118,6 +138,10 @@ npm run acceptance   # Abnahmeablauf gegen die ECHTE CLI (U-Halter, Spiel 0,8, L
 - Keine echten gedruckten Gewinde und keine Verrundung beliebiger Einzelkanten. Stattdessen gibt es Normbohrungen
   (Kernloch, Muttertasche, Einschmelzmutter) und gerundete/gefaste Quader und Zylinder plus `hull`.
 - Eine Generierung gleichzeitig; Dauer hängt von der CLI ab (typisch 20–90 s).
+- Die Neuteil-Erkennung ist eine Wortheuristik (z. B. „Erstelle …“, „Ein Halter für …“). Sie fragt nur nach und entscheidet nicht
+  selbst; in seltenen Fällen fragt sie unnötig oder gar nicht.
+- Elemente platzieren geht nur mit der Maus (Klick oder Ziehen auf das Modell); danach sind alle Werte per Tastatur änderbar.
+- Der Verlauf hält bis zu 300 Einträge; ältere fallen heraus.
 
 ## Drittkomponenten
 

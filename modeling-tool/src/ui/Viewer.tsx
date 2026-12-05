@@ -1,7 +1,14 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { featureEdges } from '../core/edges';
 import { formatGermanNumber } from '../core/expr';
+
+/** Farben der 3D-Ansicht (passend zu den Design-Tokens) */
+const COL = {
+  light: { model: '#c3cad2', stale: '#e3e5e8', edges: '#2b3540', grid1: '#c4cad1', grid2: '#dfe2e6', dim: '#c2410c', ok: '#00707a', bad: '#b42318' },
+  dark: { model: '#8d99a6', stale: '#4a525c', edges: '#0d1013', grid1: '#3b4249', grid2: '#2b3036', dim: '#ff8a4c', ok: '#3fb3bd', bad: '#ff7b6e' },
+};
 
 const HALF = 100;
 export type ViewName = 'iso' | 'top' | 'front' | 'side';
@@ -68,13 +75,13 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     const sun = new THREE.DirectionalLight(0xffffff, 2.1); sun.position.set(0.5, -1, 1.6); scene.add(sun);
     const fill = new THREE.DirectionalLight(0xffffff, 0.7); fill.position.set(-1, 0.6, 0.4); scene.add(fill);
     scene.add(camera);
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: '#6f9ff7', roughness: 0.55, metalness: 0.05, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: THREE.FrontSide }));
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: COL.light.model, roughness: 0.7, metalness: 0.02, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: THREE.FrontSide }));
     // Rückseiten sind nur im Schnitt sichtbar und markieren die Schnittfläche
-    const back = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ color: '#e0662b', side: THREE.BackSide }));
-    const ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: '#f08a3c', transparent: true, opacity: 0.22, depthWrite: false }));
-    const ghostEdges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#e0662b', transparent: true, opacity: 0.8 }));
+    const back = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ color: COL.light.dim, side: THREE.BackSide }));
+    const ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: COL.light.dim, transparent: true, opacity: 0.1, depthWrite: false }));
+    const ghostEdges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: COL.light.dim, transparent: true, opacity: 0.85 }));
     ghost.renderOrder = 2; ghostEdges.renderOrder = 3;
-    const edges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#1e3a6e', transparent: true, opacity: 0.5 }));
+    const edges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: COL.light.edges, transparent: true, opacity: 0.55 }));
     const grid = new THREE.Group();
     const dims = new THREE.Group();
     const meas = new THREE.Group(); meas.renderOrder = 10;
@@ -127,14 +134,14 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     };
     // Vorschau-Ring beim Ziehen
     const preview = new THREE.Group();
-    const ring = new THREE.Mesh(new THREE.RingGeometry(2.2, 3, 40), new THREE.MeshBasicMaterial({ color: '#10b981', depthTest: false, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.2, 3, 40), new THREE.MeshBasicMaterial({ color: COL.light.ok, depthTest: false, side: THREE.DoubleSide, transparent: true, opacity: 0.95 }));
     const dot = new THREE.Mesh(new THREE.CircleGeometry(0.6, 20), ring.material);
     preview.add(ring, dot); preview.renderOrder = 12; ring.renderOrder = 12; dot.renderOrder = 12; preview.visible = false;
     scene.add(preview);
     const showPreview = (h: PlaceHit | null) => {
       if (!h) { if (preview.visible) { preview.visible = false; render(); } return; }
       const aligned = Math.max(...h.normal.map(Math.abs)) > 0.995;
-      (ring.material as THREE.MeshBasicMaterial).color.set(aligned ? '#10b981' : '#ef4444');
+      (ring.material as THREE.MeshBasicMaterial).color.set(aligned ? COL.light.ok : COL.light.bad);
       preview.position.set(...h.point);
       preview.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...h.normal));
       preview.position.addScaledVector(new THREE.Vector3(...h.normal), 0.02);
@@ -208,11 +215,11 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
       const pts = measPts.current;
       const scale = ((HALF / camera.zoom) * 2 * 5) / Math.max(el.clientHeight, 1);
       for (const p of pts) {
-        const s = new THREE.Mesh(new THREE.SphereGeometry(scale, 16, 12), new THREE.MeshBasicMaterial({ color: '#10b981', depthTest: false }));
+        const s = new THREE.Mesh(new THREE.SphereGeometry(scale, 16, 12), new THREE.MeshBasicMaterial({ color: COL.light.dim, depthTest: false }));
         s.position.copy(p); s.renderOrder = 11; meas.add(s);
       }
       if (pts.length === 2) {
-        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#10b981', depthTest: false }));
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: COL.light.dim, depthTest: false }));
         l.renderOrder = 11; meas.add(l);
         if (measLabel.current) measLabel.current.textContent = `${formatGermanNumber(pts[0].distanceTo(pts[1]), 2)} mm`;
       }
@@ -239,18 +246,20 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     }
     c.mesh.geometry = g;
     c.back.geometry = g;
-    c.edges.geometry = g.getAttribute('position') ? new THREE.EdgesGeometry(g, 25) : new THREE.BufferGeometry();
+    c.edges.geometry = edgeGeometry(triangles);
     c.render();
   }, [triangles]);
 
   useEffect(() => {
     const c = ctx.current; if (!c) return;
-    (c.mesh.material as THREE.MeshStandardMaterial).color.set(stale ? '#9aa6b8' : '#6f9ff7');
-    (c.edges.material as THREE.LineBasicMaterial).color.set(dark ? '#0b1730' : '#1e3a6e');
+    const k = dark ? COL.dark : COL.light;
+    (c.mesh.material as THREE.MeshStandardMaterial).color.set(stale ? k.stale : k.model);
+    (c.edges.material as THREE.LineBasicMaterial).color.set(k.edges);
+    (c.back.material as THREE.MeshBasicMaterial).color.set(k.dim);
     c.edges.visible = showEdges;
     c.grid.visible = showGrid;
     rebuildGrid(c.grid, boxRef.current, dark);
-    rebuildDims(c.dims, labels.current!, labelPos, bbox, showDims);
+    rebuildDims(c.dims, labels.current!, labelPos, bbox, showDims, k.dim);
     c.render();
   }, [stale, dark, showEdges, showGrid, showDims, bbox, triangles]);
 
@@ -260,7 +269,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     const g = new THREE.BufferGeometry();
     if (ghost && ghost.length) { g.setAttribute('position', new THREE.BufferAttribute(ghost, 3)); g.computeVertexNormals(); }
     c.ghost.geometry = g;
-    c.ghostEdges.geometry = g.getAttribute('position') ? new THREE.EdgesGeometry(g, 25) : new THREE.BufferGeometry();
+    c.ghostEdges.geometry = edgeGeometry(ghost ?? null);
     c.render();
   }, [ghost]);
 
@@ -318,12 +327,13 @@ function rebuildGrid(group: THREE.Group, box: THREE.Box3, dark: boolean) {
   const span = box.isEmpty() ? 100 : Math.max(box.max.x - box.min.x, box.max.y - box.min.y) * 1.8;
   const step = span > 400 ? 50 : span > 120 ? 10 : 5;
   const size = Math.max(Math.ceil(span / step / 2) * step * 2, 40);
-  const g = new THREE.GridHelper(size, size / step, dark ? '#334152' : '#b9c3d0', dark ? '#222c39' : '#d9dfe6');
+  const k = dark ? COL.dark : COL.light;
+  const g = new THREE.GridHelper(size, size / step, k.grid1, k.grid2);
   g.rotation.x = Math.PI / 2;
   group.add(g);
 }
 
-function rebuildDims(group: THREE.Group, labelHost: HTMLDivElement, labelPos: React.MutableRefObject<{ el: HTMLElement; p: THREE.Vector3 }[]>, bbox: ViewerProps['bbox'], show: boolean) {
+function rebuildDims(group: THREE.Group, labelHost: HTMLDivElement, labelPos: React.MutableRefObject<{ el: HTMLElement; p: THREE.Vector3 }[]>, bbox: ViewerProps['bbox'], show: boolean, color: string) {
   group.children.forEach((o) => (o as THREE.Line).geometry?.dispose());
   group.clear();
   labelHost.innerHTML = '';
@@ -332,7 +342,7 @@ function rebuildDims(group: THREE.Group, labelHost: HTMLDivElement, labelPos: Re
   const [x0, y0, z0] = bbox.min, [x1, y1, z1] = bbox.max;
   const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0;
   const o = Math.max(4, Math.max(sx, sy) * 0.08);
-  const m = new THREE.LineBasicMaterial({ color: '#e0662b' });
+  const m = new THREE.LineBasicMaterial({ color });
   const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   const seg = (a: THREE.Vector3, b: THREE.Vector3) => group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), m));
   // X entlang der Vorderkante
@@ -350,4 +360,10 @@ function rebuildDims(group: THREE.Group, labelHost: HTMLDivElement, labelPos: Re
   add(String(sx), v((x0 + x1) / 2, y0 - o, z0), 'x');
   add(String(sy), v(x1 + o, (y0 + y1) / 2, z0), 'y');
   add(String(sz), v(x1 + o, y0 - o, (z0 + z1) / 2), 'z');
+}
+
+function edgeGeometry(tris: Float32Array | null): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  if (tris && tris.length) g.setAttribute('position', new THREE.BufferAttribute(featureEdges(tris, 30), 3));
+  return g;
 }
