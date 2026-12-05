@@ -18,7 +18,7 @@ const currentModel = () => loadSettings().model || process.env.CLAUDE_MODEL; // 
 const isWin = process.platform === 'win32';
 
 // Leeres Arbeitsverzeichnis, damit die CLI keine Projektdateien oder CLAUDE.md einliest
-const workDir = mkdtempSync(join(tmpdir(), 'druckteil-cli-'));
+const workDir = mkdtempSync(join(tmpdir(), 'morphsmith-cli-'));
 
 export class CliError extends Error {
   constructor(message: string, public kind: 'missing' | 'auth' | 'timeout' | 'failed') { super(message); }

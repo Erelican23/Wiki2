@@ -21,7 +21,7 @@ export const desktop: DesktopApi | undefined = (window as unknown as { desktop?:
 export const isDesktop = !!desktop;
 
 export async function saveAs(defaultName: string, data: string | ArrayBuffer, kind: 'json' | 'stl' | '3mf', path?: string): Promise<string | null> {
-  const filters = { json: [{ name: 'Druckteil-Projekt', extensions: ['json'] }], stl: [{ name: 'STL', extensions: ['stl'] }], '3mf': [{ name: '3MF', extensions: ['3mf'] }] }[kind];
+  const filters = { json: [{ name: 'MorphSmith-Projekt', extensions: ['json'] }], stl: [{ name: 'STL', extensions: ['stl'] }], '3mf': [{ name: '3MF', extensions: ['3mf'] }] }[kind];
   if (desktop) return desktop.saveFile({ defaultName, data, filters, path });
   const type = kind === 'json' ? 'application/json' : kind === 'stl' ? 'model/stl' : 'model/3mf';
   const url = URL.createObjectURL(new Blob([data], { type }));
@@ -46,5 +46,5 @@ export async function openProjectDialog(): Promise<{ path: string; text: string 
 }
 
 export const fileName = (s: string) =>
-  s.toLowerCase().replace(/[äöüß]/g, (c) => ({ ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' })[c]!).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'druckteil';
+  s.toLowerCase().replace(/[äöüß]/g, (c) => ({ ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' })[c]!).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'bauteil';
 export const baseName = (p: string) => p.split(/[\\/]/).pop() || p;

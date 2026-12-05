@@ -57,7 +57,7 @@ export function trianglesTo3mf(tris: Float32Array, name = 'Druckteil'): Uint8Arr
   const t: string[] = []; for (let i = 0; i < idx.length; i += 3) if (idx[i] !== idx[i + 1] && idx[i + 1] !== idx[i + 2] && idx[i] !== idx[i + 2]) t.push(`<triangle v1="${idx[i]}" v2="${idx[i + 1]}" v3="${idx[i + 2]}"/>`);
   const model = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="de-DE" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
-<metadata name="Title">${esc(name)}</metadata><metadata name="Application">Druckteil-Konstrukteur</metadata>
+<metadata name="Title">${esc(name)}</metadata><metadata name="Application">MorphSmith</metadata>
 <resources><object id="1" type="model" name="${esc(name)}"><mesh><vertices>${v.join('')}</vertices><triangles>${t.join('')}</triangles></mesh></object></resources>
 <build><item objectid="1"/></build></model>`;
   const enc = new TextEncoder();

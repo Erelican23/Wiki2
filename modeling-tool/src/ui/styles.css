@@ -95,7 +95,7 @@ code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--f12);
 .topbar { display: flex; align-items: center; gap: 4px; padding: 0 12px 0 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .projmenu { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; background: transparent; border-radius: var(--r2); font-weight: 600; }
 .projmenu:hover, .projmenu[data-state='open'] { background: var(--panel-2); }
-.projmenu .mark { width: 18px; height: 18px; border-radius: var(--r1); background: var(--accent); box-shadow: inset -5px -5px 0 rgba(0, 0, 0, .18); }
+.projmenu .mark { width: 18px; height: 18px; flex: none; }
 .ttl { display: flex; align-items: baseline; gap: 8px; margin-left: 8px; min-width: 0; }
 .ttl-in { border: 1px solid transparent; background: transparent; border-radius: var(--r1); padding: 3px 6px; font-size: var(--f15); font-weight: 600; min-width: 0; }
 .ttl-in:hover { border-color: var(--line); }
@@ -225,6 +225,7 @@ code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--f12);
 .start { position: absolute; inset: 0; overflow-y: auto; background: var(--bg); z-index: 5; }
 .start-in { max-width: 760px; margin: 0 auto; padding: 48px 24px 40px; }
 .start h1 { font-size: var(--f20); }
+.start .brand { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: var(--f13); font-weight: 600; letter-spacing: .02em; color: var(--accent-ink); }
 .lead { color: var(--text-2); margin: 4px 0 16px; }
 .start-box { border: 1px solid var(--line-2); border-radius: var(--r2); background: var(--panel); padding: 8px; box-shadow: var(--shadow); }
 .start-box textarea { width: 100%; border: 0; box-shadow: none !important; padding: 6px; font-size: var(--f15); line-height: 22px; }

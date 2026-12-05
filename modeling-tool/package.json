@@ -1,7 +1,7 @@
 {
-  "name": "druckteil-konstrukteur",
-  "version": "0.6.1",
-  "description": "Lokaler Prototyp: funktionale 3D-Druckteile per Texteingabe entwerfen (Claude-Code-CLI + JSCAD + Three.js)",
+  "name": "morphsmith",
+  "version": "0.7.0",
+  "description": "MorphSmith: funktionale 3D-Druckteile per Texteingabe entwerfen (Claude-Code-CLI + JSCAD + Three.js)",
   "scripts": {
     "start": "concurrently -k -n backend,web -c blue,green \"npm:server\" \"npm:web\"",
     "web": "vite",
@@ -49,11 +49,11 @@
     "node": ">=20"
   },
   "main": "dist-electron/main.cjs",
-  "productName": "Druckteil-Konstrukteur",
+  "productName": "MorphSmith",
   "author": "Nicolai",
   "build": {
     "appId": "de.nicolai.druckteil-konstrukteur",
-    "productName": "Druckteil-Konstrukteur",
+    "productName": "MorphSmith",
     "directories": {
       "output": "release"
     },
@@ -61,6 +61,7 @@
       "dist/**",
       "dist-electron/**",
       "build/icon.png",
+      "build/icon.ico",
       "package.json"
     ],
     "asar": true,
@@ -73,16 +74,18 @@
           ]
         }
       ],
-      "icon": "build/icon.png"
+      "icon": "build/icon.ico"
     },
     "nsis": {
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Druckteil-Konstrukteur",
-      "artifactName": "Druckteil-Konstrukteur-Setup-${version}.exe"
+      "shortcutName": "MorphSmith",
+      "artifactName": "MorphSmith-Setup-${version}.exe"
     }
   }
 }

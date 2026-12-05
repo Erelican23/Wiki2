@@ -227,6 +227,17 @@ export function upgradeImportScale(doc: import('./model').ModelDoc, values: Reco
   const i = doc.parameters.indexOf(sp);
   const parameters = [...doc.parameters.slice(0, i), ...sizeParams, ...doc.parameters.slice(i + 1)];
   const derived = [...(doc.derived ?? []), ...(['X', 'Y', 'Z'] as const).map((a, j) => ({ id: `massstab${a}`, label: `Maßstab ${a}`, unit: '%', expr: `groesse${a} / ${native[j]} * 100` }))];
+  // Ältere Elemente auf dem Netz (Bohrungsgrenzen, Bedingungen) rechnen noch mit „skalierung“.
+  // Ersatz: kleinster Maßstab der drei Achsen, also die vorsichtigste Grenze, wenn die Achsen getrennt skaliert werden.
+  const pct = `(min(groesseX / ${native[0]}, groesseY / ${native[1]}, groesseZ / ${native[2]}) * 100)`;
+  const TEXT = new Set(['id', 'label', 'hint', 'message', 'description', 'name', 'title', 'unit', 'type', 'ref', 'source', 'group', 'standard', 'kind']);
+  const fix = <T,>(v: T, key = ''): T => {
+    if (typeof v === 'string') return (TEXT.has(key) ? v : v.replace(/\bskalierung\b/g, pct)) as T;
+    if (Array.isArray(v)) return v.map((x) => fix(x, key)) as T;
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([kk, x]) => [kk, fix(x, kk)])) as T;
+    return v;
+  };
   const { skalierung: _k, ...rest } = values; void _k;
-  return { doc: { ...doc, parameters, derived, geometry }, values: { ...rest, groesseX: native[0] * k, groesseY: native[1] * k, groesseZ: native[2] * k } };
+  const out = fix({ ...doc, parameters, derived, geometry });
+  return { doc: out, values: { ...rest, groesseX: native[0] * k, groesseY: native[1] * k, groesseZ: native[2] * k } };
 }

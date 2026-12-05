@@ -45,7 +45,7 @@ export function parseProject(text: string): { ok: true; project: OpenedProject }
   let data: unknown;
   try { data = JSON.parse(text); } catch { return { ok: false, errors: ['Die Datei enthält kein gültiges JSON.'] }; }
   const d = data as Partial<ProjectFile>;
-  if (!d || d.format !== PROJECT_FORMAT) return { ok: false, errors: ['Das ist keine Projektdatei des Druckteil-Konstrukteurs.'] };
+  if (!d || d.format !== PROJECT_FORMAT) return { ok: false, errors: ['Das ist keine MorphSmith-Projektdatei.'] };
   if (d.version !== 1 && d.version !== 2) return { ok: false, errors: [`Projektversion ${String(d.version)} wird nicht unterstützt. Bitte die App aktualisieren.`] };
   const meshRefs = Object.keys(d.assets ?? {});
   const errs = validateModelDoc(d.model, { meshRefs });
