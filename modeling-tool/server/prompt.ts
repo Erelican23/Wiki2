@@ -97,6 +97,10 @@ export interface GenerateRequest {
   clarification?: { originalPrompt: string; questions: Frage[] };
   /** Nutzer erlaubt ausdrücklich Vorschlagswerte statt Rückfragen */
   allowSuggestions?: boolean;
+  /** Parameter-IDs, deren Wert Claude nicht ändern darf */
+  locked?: string[];
+  /** Bild (data:-URL) als zusätzliche Eingabe */
+  image?: string;
 }
 
 export function buildPrompt(req: GenerateRequest): string {
@@ -106,6 +110,7 @@ export function buildPrompt(req: GenerateRequest): string {
     parts.push('Ändere das folgende bestehende Modell gemäß dem Änderungswunsch des Nutzers.');
     parts.push('', 'Aktuelle Modellbeschreibung (Parameterwerte = zuletzt eingestellte Werte):', JSON.stringify(current));
     parts.push('', 'Zuletzt eingestellte Parameterwerte:', current.parameters.map((p) => `- ${p.id} (${p.label}): ${p.value} ${p.unit}`.trimEnd()).join('\n'));
+    if (req.locked?.length) parts.push('', `GESPERRTE Parameter (ID und Wert unbedingt unverändert lassen): ${req.locked.join(', ')}`);
     parts.push('', `Änderungswunsch: ${req.prompt}`);
   } else if (req.clarification) {
     parts.push('Erstelle ein neues Modell.');
