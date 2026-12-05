@@ -98,6 +98,18 @@ describe('Backend mit Test-Double der CLI', () => {
     expect(r.data.response.modell.name).toMatch(/Abstandshalter/);
   });
 
+  it('Bild geht als stream-json-Nachricht mit Bildblock an die CLI', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const r = await post({ prompt: 'Bauteil wie auf der Skizze', image: png });
+    expect(r.status).toBe(200);
+    expect(r.data.response.modell.name).toMatch(/Abstandshalter/);
+    const c = calls().at(-1)! as { args: string[]; prompt: string; hasImage: boolean };
+    expect(c.args.slice(0, 6)).toEqual(['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose']);
+    expect(c.hasImage).toBe(true);
+    expect(c.prompt).toMatch(/Bild beigefügt/);
+    expect((await post({ prompt: 'x', image: 'data:text/html;base64,PGI+' })).status).toBe(400);
+  });
+
   it('lehnt ein ungültiges aktuelles Modell ab', async () => {
     const r = await post({ prompt: 'x', model: { format: 'falsch' } });
     expect(r.status).toBe(400);

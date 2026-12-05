@@ -72,15 +72,39 @@ export async function cliLoggedIn(): Promise<boolean | null> {
   } catch { return null; }
 }
 
-/** Ruft die CLI auf und liefert den Antworttext des Modells. */
-export async function askClaude(prompt: string): Promise<{ text: string; durationMs?: number; costUsd?: number }> {
-  const base = ['-p', '--output-format', 'json'];
+/** Zerlegt eine data:-URL in Medientyp und Base64-Daten (nur PNG, JPEG, WebP, GIF). */
+export function parseImage(dataUrl: string): { media_type: string; data: string } | null {
+  const m = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
+  return m ? { media_type: m[1], data: m[2].replace(/\s/g, '') } : null;
+}
+
+type CliResult = { result?: string; is_error?: boolean; duration_ms?: number; total_cost_usd?: number; type?: string };
+
+/**
+ * Ruft die CLI auf und liefert den Antworttext des Modells.
+ * Mit Bild läuft die Eingabe als stream-json (eine Nutzernachricht mit Bild- und Textblock).
+ */
+export async function askClaude(prompt: string, image?: string): Promise<{ text: string; durationMs?: number; costUsd?: number }> {
+  const img = image ? parseImage(image) : null;
+  if (image && !img) throw new CliError('Das Bild hat kein unterstütztes Format (PNG, JPEG, WebP, GIF).', 'failed');
+  const base = img ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : ['-p', '--output-format', 'json'];
+  const stdin = img
+    ? JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', ...img } }, { type: 'text', text: prompt }] } }) + '\n'
+    : prompt;
   const MODEL = currentModel();
   const extra = ['--tools', '', '--no-session-persistence', ...(MODEL ? ['--model', MODEL] : [])];
-  let r = await run([...base, ...extra], prompt);
-  if (r.code !== 0 && /unknown option|unbekannte option/i.test(r.stderr)) r = await run([...base, ...(MODEL ? ['--model', MODEL] : [])], prompt); // ältere CLI-Versionen
-  let out: { result?: string; is_error?: boolean; duration_ms?: number; total_cost_usd?: number } | undefined;
-  try { out = JSON.parse(r.stdout); } catch { /* unten behandelt */ }
+  let r = await run([...base, ...extra], stdin);
+  if (r.code !== 0 && /unknown option|unbekannte option/i.test(r.stderr)) r = await run([...base, ...(MODEL ? ['--model', MODEL] : [])], stdin); // ältere CLI-Versionen
+  let out: CliResult | undefined;
+  if (img) {
+    // stream-json: eine JSON-Zeile pro Ereignis, das Ergebnis steht in der Zeile mit type "result"
+    for (const line of r.stdout.split(/\r?\n/).reverse()) {
+      if (!line.trim()) continue;
+      try { const j = JSON.parse(line) as CliResult; if (j.type === 'result') { out = j; break; } } catch { /* nächste Zeile */ }
+    }
+  } else {
+    try { out = JSON.parse(r.stdout); } catch { /* unten behandelt */ }
+  }
   const msg = out?.result || r.stderr.trim() || r.stdout.trim();
   if (!out || out.is_error || r.code !== 0) {
     if (/auth|log ?in|sign(ed)? in|api key|anmeld/i.test(msg)) throw new CliError(`Claude Code ist nicht angemeldet. Starte einmal „claude“ im Terminal und melde dich an. (${msg.slice(0, 300)})`, 'auth');

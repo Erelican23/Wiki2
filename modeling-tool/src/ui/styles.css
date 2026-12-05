@@ -252,3 +252,7 @@ button.badge:hover{outline:1px solid currentColor}
 .dropdown .btn.primary:has(+ .caret){border-top-right-radius:0;border-bottom-right-radius:0}
 .empty .btn{margin:6px auto 0;pointer-events:auto}
 .clipbar .num-label{white-space:nowrap;min-width:84px}
+.view .measurebar{top:60px;left:50%;transform:translateX(-50%);padding:6px 10px;gap:12px;font-size:12.5px;font-variant-numeric:tabular-nums}
+.measurebar b{color:#10b981;font-size:14px}
+.measurebar span{color:var(--muted)}
+.dimlabel.meas{color:#0b8a63;border-color:#10b98166;font-size:13px}

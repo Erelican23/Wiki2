@@ -2,7 +2,7 @@ import express from 'express';
 import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { CliError, cliVersion, currentCli, cliLoggedIn } from './claude';
+import { CliError, cliVersion, currentCli, cliLoggedIn, parseImage } from './claude';
 import { desktopAppCli, detectCli } from './cli-detect';
 import { generate } from './generate';
 import { loadSettings, saveSettings, readAutosave, writeAutosave } from './settings';
@@ -12,7 +12,7 @@ import type { GenerateRequest } from './prompt';
 /** Baut die Express-App (API + optional die gebaute Oberfläche aus distDir). */
 export function createApp(distDir?: string) {
   const app = express();
-  app.use(express.json({ limit: '2mb' }));
+  app.use(express.json({ limit: '12mb' }));
 
   app.get('/api/status', async (_req, res) => {
     const cli = currentCli();
@@ -40,6 +40,7 @@ export function createApp(distDir?: string) {
       const errs = validateModelDoc(body.model);
       if (errs.length) return res.status(400).json({ error: 'Das aktuelle Modell ist ungültig.', details: errs });
     }
+    if (body.image !== undefined && (typeof body.image !== 'string' || !parseImage(body.image))) return res.status(400).json({ error: 'Das Bild hat kein unterstütztes Format (PNG, JPEG, WebP, GIF).' });
     if (busy) return res.status(429).json({ error: 'Es läuft bereits eine Generierung. Bitte warten.' });
     busy = true;
     const t = Date.now();

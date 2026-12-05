@@ -1,4 +1,4 @@
-# Druckteil-Konstrukteur (Prototyp)
+# Druckteil-Konstrukteur
 
 Lokale Web-App: funktionale 3D-Druckteile (Halterungen, Winkel, Abstandshalter, kleine Gehäuse) per deutschem Prompt entwerfen,
 danach über Parameter bearbeiten und als STL exportieren. FreeCAD wird nicht benötigt.
@@ -46,6 +46,19 @@ dann die neueste CLI der Claude-Desktop-App (`%APPDATA%\Claude\claude-code\<vers
 (Klick auf die CLI-Anzeige oben links) liegen in `%APPDATA%\Druckteil-Konstrukteur\settings.json`.
 Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
 
+## Funktionen
+
+- **Assistent (links):** neues Bauteil oder Änderung per Text, optional mit Foto/Skizze (Knopf, Strg+V oder ins Fenster ziehen).
+  Rückfragen mit Antwort-Schaltflächen, Fortschritt mit Abbrechen, Änderungsliste je Schritt mit „Rückgängig“ und „Vorher/Nachher“.
+- **3D-Ansicht (Mitte):** Iso/Oben/Vorne/Seite (1–4, F), Maßlinien, Kanten, Druckplatte, **Schnitt** entlang X/Y/Z,
+  **Messen** (M; zwei Punkte, Ecken rasten ein, Esc beendet), Vergleich mit früherem Stand als orange Überlagerung.
+- **Parameter (rechts):** Suche, Gruppen, Schieberegler, Pfeiltasten (Umschalt = ×10), Zurücksetzen, Vorschlagswerte übernehmen,
+  **Sperren** (Claude darf gesperrte Maße nicht ändern), abgeleitete Maße, **Druckbarkeits-Check** (Körper, Auflage, Überhänge, dünnste Stelle).
+- **Vorlagen:** 8 sofort bearbeitbare Bauteile ohne Wartezeit.
+- **Dateien:** Projekt speichern/öffnen (Strg+S/O, zuletzt geöffnet), automatische Sicherung, Rückgängig/Wiederholen (Strg+Z/Y),
+  Export **STL** und **3MF** (mm), **Im Slicer öffnen** (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura werden gefunden).
+- **Einstellungen:** CLI-Pfad (automatisch erkannt), Modell, **Toleranzprofil** (Passungen, Schraubenspiel, Düse; geht an Claude), Slicer, Design.
+
 ## Wie die App die Claude-Code-CLI verwendet
 
 Nur bei „Modell erstellen“ und „Änderung anwenden“ ruft das Backend (`server/claude.ts`) die CLI auf:
@@ -59,13 +72,18 @@ claude -p --output-format json --tools "" --no-session-persistence [--model …]
 - Die CLI läuft ohne Werkzeuge in einem leeren temporären Ordner und liefert nur JSON zurück.
 - Das Backend prüft die Antwort (Format, Ausdrücke, berechenbare und zusammenhängende Geometrie). Ist sie ungültig, bekommt Claude
   die Fehlerliste genau einmal zur Korrektur zurück. Erst eine gültige Beschreibung erreicht die Oberfläche.
-- Parameteränderungen, Speichern/Öffnen und STL-Export laufen komplett im Browser, ohne Claude-Aufruf.
+- Mit Bild läuft der Aufruf als `claude -p --input-format stream-json --output-format stream-json --verbose …`: eine
+  Nutzernachricht mit Bild- und Textblock; große Bilder werden vorher auf max. 1568 px verkleinert.
+- Parameteränderungen, Vorlagen, Speichern/Öffnen und Export laufen komplett lokal, ohne Claude-Aufruf.
 
 ## Modellformat `druckteil-modell` v1
 
 JSON mit `parameters` (stabile ID, deutsche Bezeichnung, Einheit, Wert, Grenzen, `source: angegeben|vorschlag`),
 `derived` (abgeleitete Maße, z. B. `lichteWeite = bauteilBreite + 2 * spiel`), `constraints` und einem Geometriebaum aus
-`box`, `cylinder`, `translate`, `rotate`, `union`, `subtract`. Maße sind Zahlen oder Rechenausdrücke, die ein eigener Parser
+`box` (optional `rounding`/`chamfer`, `edges: vertical|all`), `cylinder` (optional `diameterTop`, `chamfer`, `rounding`),
+`hull`, `hole`, `translate`, `rotate`, `union`, `subtract`.
+`hole` ist eine Normbohrung M2–M8: `durchgang`, `kernloch`, `senkkopf`, `zylinderkopf`, `mutter` (Sechskanttasche) oder
+`einschmelz` (Gewinde-Einschmelzmutter); die Maße mit Druckzugabe stehen in `src/core/holes.ts`. Maße sind Zahlen oder Rechenausdrücke, die ein eigener Parser
 auswertet (`src/core/expr.ts`), also ohne `eval` und ohne generierten JavaScript-Code. Beispiele: `tests/fixtures/`.
 Projektdateien (`druckteil-projekt` v1) enthalten Modellbeschreibung + aktuelle Werte.
 
@@ -82,7 +100,8 @@ npm run acceptance   # Abnahmeablauf gegen die ECHTE CLI (U-Halter, Spiel 0,8, L
 `scripts/e2e.mjs` prüft denselben Ablauf im Browser (Playwright muss installiert sein), z. B. mit der Attrappe:
 `CLAUDE_CLI=$PWD/tests/fake-claude.mjs FAKE_CLAUDE_LOG=/tmp/log npm start` und dann `FAKE_CLAUDE_LOG=/tmp/log node scripts/e2e.mjs /tmp/e2e`.
 
-## Grenzen des Prototyps
+## Grenzen
 
-- Nur Quader und Zylinder (keine Fasen, Rundungen, Hüllen); Langlöcher werden aus Quader + 2 Zylindern gebaut.
+- Keine echten gedruckten Gewinde und keine Verrundung beliebiger Einzelkanten. Stattdessen gibt es Normbohrungen
+  (Kernloch, Muttertasche, Einschmelzmutter) und gerundete/gefaste Quader und Zylinder plus `hull`.
 - Eine Generierung gleichzeitig; Dauer hängt von der CLI ab (typisch 20–90 s).

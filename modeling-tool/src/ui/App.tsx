@@ -14,12 +14,28 @@ import { Icon } from './icons';
 import { Inspector } from './Inspector';
 import { baseName, desktop, fileName, isDesktop, openProjectDialog, saveAs, type RecentFile } from './platform';
 import { SettingsDialog, type CliStatus } from './Settings';
-import { Viewer, type ViewerHandle, type ViewName } from './Viewer';
+import { Viewer, type Measurement, type ViewerHandle, type ViewName } from './Viewer';
 
 interface Shown { model: ModelDoc; values: Record<string, number>; result: EvalSuccess; triangles: Float32Array }
 interface Snap { model: ModelDoc; values: Record<string, number>; locked: string[] }
 
 const fmt = (n: number) => formatGermanNumber(n, 2);
+/** Verkleinert große Bilder (max. 1568 px Kantenlänge, wie von Claude empfohlen) und hält sie unter ~1,5 MB. */
+function shrinkImage(dataUrl: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1568 / Math.max(img.width, img.height));
+      if (k === 1 && dataUrl.length < 1_500_000) { resolve(dataUrl); return; }
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = reject;
+    img.src = dataUrl;
+  });
+}
 let uid = 0;
 const nid = () => `${Date.now().toString(36)}-${uid++}`;
 const EXAMPLES_NEW = ['Zylindrischer Abstandshalter, 10 mm hoch, Ø 12 mm, Bohrung für M5', 'Winkel 40 × 40 mm, 20 mm breit, 3 mm stark, je zwei 4,5-mm-Bohrungen', 'Kabelhalter für 3 Kabel mit 6 mm Durchmesser zum Anschrauben'];
@@ -58,6 +74,8 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [computeMs, setComputeMs] = useState<number | null>(null);
   const [showGallery, setShowGallery] = useState(false);
+  const [measure, setMeasure] = useState(false);
+  const [measurement, setMeasurement] = useState<Measurement | null>(null);
   const [showExport, setShowExport] = useState(false);
   const [compare, setCompare] = useState<{ triangles: Float32Array; label: string } | null>(null);
   const [clip, setClip] = useState<{ axis: 'x' | 'y' | 'z'; pos: number; flip: boolean } | null>(null);
@@ -86,7 +104,7 @@ export function App() {
     return () => window.removeEventListener('druckteil-toast', h);
   }, []);
   // Vergleich endet, sobald sich das Modell ändert (z. B. neues Projekt)
-  useEffect(() => { if (!shown) { setCompare(null); setClip(null); } }, [shown]);
+  useEffect(() => { if (!shown) { setCompare(null); setClip(null); setMeasure(false); } }, [shown]);
 
   // ---------- Geometrie ----------
   const compute = (m: ModelDoc, v: Record<string, number>) => {
@@ -282,12 +300,31 @@ export function App() {
     if (shown) pushUndo();
     setModel(null); setShown(null); setValues({}); setChat([]); setQuestion(null); setTitle('Neues Projekt'); setProjectPath(null); setLocked(new Set()); setSaveState('leer'); setMode('neu');
   };
+  const takeImage = async (name: string, dataUrl: string) => {
+    try { setImage({ name, dataUrl: await shrinkImage(dataUrl) }); }
+    catch { notify('Das Bild konnte nicht gelesen werden.'); }
+  };
   const pickImage = async () => {
-    if (desktop) { const img = await desktop.readImage(); if (img) setImage(img); return; }
+    if (desktop) { const img = await desktop.readImage(); if (img) takeImage(img.name, img.dataUrl); return; }
     const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp';
-    input.onchange = () => { const f = input.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => setImage({ name: f.name, dataUrl: String(r.result) }); r.readAsDataURL(f); };
+    input.onchange = () => { const f = input.files?.[0]; if (!f) return; const r = new FileReader(); r.onload = () => takeImage(f.name, String(r.result)); r.readAsDataURL(f); };
     input.click();
   };
+
+  // Bild per Einfügen (Strg+V) oder Ziehen in das Fenster
+  useEffect(() => {
+    const readFile = (f: File) => { const r = new FileReader(); r.onload = () => takeImage(f.name || 'Eingefügtes Bild', String(r.result)); r.readAsDataURL(f); };
+    const onPaste = (e: ClipboardEvent) => { const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/')); if (f) { e.preventDefault(); readFile(f); } };
+    const onDrop = (e: DragEvent) => {
+      const f = [...(e.dataTransfer?.files ?? [])][0]; if (!f) return;
+      e.preventDefault();
+      if (f.type.startsWith('image/')) readFile(f);
+      else if (/\.json$/i.test(f.name)) f.text().then((t) => loadProjectText(f.name, t, true));
+    };
+    const onOver = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
+    window.addEventListener('paste', onPaste); window.addEventListener('drop', onDrop); window.addEventListener('dragover', onOver);
+    return () => { window.removeEventListener('paste', onPaste); window.removeEventListener('drop', onDrop); window.removeEventListener('dragover', onOver); };
+  });
 
   // Automatisch speichern + beim Start wiederherstellen
   useEffect(() => {
@@ -319,7 +356,9 @@ export function App() {
         else if (k === 'n') { e.preventDefault(); newProject(); }
         return;
       }
+      if (k === 'escape') { if (measure) setMeasure(false); else if (compare) setCompare(null); else if (clip) setClip(null); return; }
       if (typing) return;
+      if (k === 'm') setMeasure((m) => !m);
       if (k === 'f') setView('iso');
       if (k === '1') setView('iso'); if (k === '2') setView('top'); if (k === '3') setView('front'); if (k === '4') setView('side');
     };
@@ -389,7 +428,7 @@ export function App() {
           onOpenSettings={() => setShowSettings(true)} />
 
         <main className="view">
-          <Viewer ref={viewer} triangles={shown?.triangles ?? null} bbox={shown?.result.bbox ?? null} fitKey={fitKey} stale={stale} dark={dark} showDims={showDims && !clip} showEdges={showEdges} showGrid={showGrid} ghost={compare?.triangles ?? null} clip={clip} />
+          <Viewer ref={viewer} triangles={shown?.triangles ?? null} bbox={shown?.result.bbox ?? null} fitKey={fitKey} stale={stale} dark={dark} showDims={showDims && !clip} showEdges={showEdges} showGrid={showGrid} ghost={compare?.triangles ?? null} clip={clip} measure={measure} onMeasure={setMeasurement} />
           <div className="float card views">
             {([['iso', 'cube', 'Iso'], ['top', 'top', 'Oben'], ['front', 'front', 'Vorne'], ['side', 'side', 'Seite']] as const).map(([v, ic, l]) => (
               <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)} title={`${l} (${['iso', 'top', 'front', 'side'].indexOf(v) + 1})`}><Icon name={ic} />{l}</button>
@@ -408,6 +447,7 @@ export function App() {
               <button className={showDims ? 'on' : ''} onClick={() => setShowDims((s) => !s)}><Icon name="ruler" />Maße</button>
               <button className={showEdges ? 'on' : ''} onClick={() => setShowEdges((s) => !s)}><Icon name="edges" />Kanten</button>
               <button className={showGrid ? 'on' : ''} onClick={() => setShowGrid((s) => !s)}><Icon name="grid" />Druckplatte</button>
+              <button className={measure ? 'on' : ''} onClick={() => setMeasure((m) => !m)} data-testid="measure-toggle" title="Zwei Punkte anklicken (Ecken rasten ein)"><Icon name="measure" />Messen</button>
               <button className={clip ? 'on' : ''} onClick={() => setClip((c) => (c ? null : { axis: 'x', pos: 0.5, flip: false }))} data-testid="clip-toggle"><Icon name="cut" />Schnitt</button>
             </div>
           )}
@@ -421,6 +461,14 @@ export function App() {
               <span className="num-label">{(() => { const i = { x: 0, y: 1, z: 2 }[clip.axis]; const b = shown.result.bbox; return `${clip.axis.toUpperCase()} = ${fmt(b.min[i] + (b.max[i] - b.min[i]) * clip.pos)} mm`; })()}</span>
               <button className="btn ghost icon" title="Seite wechseln" onClick={() => setClip({ ...clip, flip: !clip.flip })}><Icon name="compare" /></button>
               <button className="btn ghost icon" title="Schnitt beenden" onClick={() => setClip(null)}><Icon name="x" /></button>
+            </div>
+          )}
+          {shown && measure && (
+            <div className="float card measurebar" data-testid="measurebar">
+              {!measurement ? <span>Ersten Punkt anklicken</span>
+                : !measurement.b ? <span>Zweiten Punkt anklicken</span>
+                : <><b>{fmt(measurement.dist)} mm</b><span>ΔX {fmt(measurement.d[0])}</span><span>ΔY {fmt(measurement.d[1])}</span><span>ΔZ {fmt(measurement.d[2])}</span></>}
+              <button className="btn ghost icon" title="Messen beenden (Esc)" onClick={() => setMeasure(false)}><Icon name="x" /></button>
             </div>
           )}
           {shown && compare && (

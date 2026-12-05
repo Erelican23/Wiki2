@@ -4,9 +4,10 @@
  */
 import jscad from '@jscad/modeling';
 import { ExprError, evalValue, type Expr, type Value } from './expr';
+import { HOLE_TABLE, NUT_PLAY } from './holes';
 import { derivedOrder, type GeoNode, type ModelDoc, type Vec3 } from './model';
 
-const { primitives, transforms, booleans, measurements, geometries } = jscad;
+const { primitives, transforms, booleans, measurements, geometries, hulls, extrusions } = jscad;
 type Geom3 = jscad.geometries.geom3.Geom3;
 
 export interface DerivedValue { id: string; label: string; unit: string; value: number }
@@ -65,6 +66,7 @@ export function evaluateModel(doc: ModelDoc, values: Record<string, number>): Ev
   }
   if (errors.length) return { ok: false, errors };
 
+  const warnings: string[] = [];
   const num = (v: Value, where: string) => {
     try { return evalValue(v, scope, cache); } catch (e) { throw new GeoError(`${where}: ${(e as Error).message}`); }
   };
@@ -77,14 +79,47 @@ export function evaluateModel(doc: ModelDoc, values: Record<string, number>): Ev
       case 'box': {
         const size = vec(n.size, name(n, w));
         if (size.some((s) => !(s > 1e-6))) throw new GeoError(`${name(n, w)}: Maße müssen größer als 0 sein (ergibt ${size.map(fmt).join(' × ')} mm)`);
-        return primitives.cuboid({ size, center: vec(n.center, name(n, w)) });
+        const center = vec(n.center, name(n, w));
+        const r = n.rounding !== undefined ? num(n.rounding, name(n, w)) : 0;
+        const c = n.chamfer !== undefined ? num(n.chamfer, name(n, w)) : 0;
+        if (r < 0 || c < 0) throw new GeoError(`${name(n, w)}: Rundung/Fase darf nicht negativ sein`);
+        if (r <= 1e-6 && c <= 1e-6) return primitives.cuboid({ size, center });
+        const all = n.edges === 'all';
+        const lim = all ? Math.min(...size) / 2 : Math.min(size[0], size[1]) / 2;
+        const e = r || c;
+        if (e >= lim - 1e-6) throw new GeoError(`${name(n, w)}: ${r ? 'Rundung' : 'Fase'} ${fmt(e)} mm ist zu groß (höchstens knapp ${fmt(lim)} mm)`);
+        let g: Geom3;
+        if (all && r) g = primitives.roundedCuboid({ size, roundRadius: r, segments: 4 * Math.max(4, Math.min(12, Math.round(r * 2))) });
+        else if (all) g = hulls.hull(
+          primitives.cuboid({ size: [size[0], size[1] - 2 * c, size[2] - 2 * c] }),
+          primitives.cuboid({ size: [size[0] - 2 * c, size[1], size[2] - 2 * c] }),
+          primitives.cuboid({ size: [size[0] - 2 * c, size[1] - 2 * c, size[2]] }));
+        else {
+          const [x, y] = [size[0] / 2, size[1] / 2];
+          const shape = r
+            ? primitives.roundedRectangle({ size: [size[0], size[1]], roundRadius: r, segments: 4 * Math.max(4, Math.min(12, Math.round(r * 2))) })
+            : primitives.polygon({ points: [[x - c, -y], [x, -y + c], [x, y - c], [x - c, y], [-x + c, y], [-x, y - c], [-x, -y + c], [-x + c, -y]] });
+          g = transforms.translateZ(-size[2] / 2, extrusions.extrudeLinear({ height: size[2] }, shape));
+        }
+        return transforms.translate(center, g);
       }
       case 'cylinder': {
         const d = num(n.diameter, name(n, w)), h = num(n.height, name(n, w));
         if (!(d > 1e-6) || !(h > 1e-6)) throw new GeoError(`${name(n, w)}: Durchmesser und Höhe müssen größer als 0 sein (ergibt ⌀${fmt(d)} × ${fmt(h)} mm)`);
         // Vielfaches von 4, damit die Außenmaße in X/Y exakt dem Durchmesser entsprechen
         const segments = n.segments ?? 4 * Math.max(8, Math.min(32, Math.round((Math.PI * d) / 2.4)));
-        let g = primitives.cylinder({ radius: d / 2, height: h, segments });
+        let g: Geom3;
+        if (n.diameterTop !== undefined) {
+          const dt = num(n.diameterTop, name(n, w));
+          if (dt < 0 || (dt < 1e-6 && d < 1e-6)) throw new GeoError(`${name(n, w)}: oberer Durchmesser ungültig`);
+          g = primitives.cylinderElliptic({ height: h, startRadius: [d / 2, d / 2], endRadius: [Math.max(dt, 1e-3) / 2, Math.max(dt, 1e-3) / 2], segments });
+        } else if (n.chamfer !== undefined || n.rounding !== undefined) {
+          const e = num((n.chamfer ?? n.rounding)!, name(n, w));
+          if (!(e >= 0) || e >= Math.min(d / 2, h / 2) - 1e-6) throw new GeoError(`${name(n, w)}: ${n.chamfer !== undefined ? 'Fase' : 'Rundung'} ${fmt(e)} mm ist zu groß für ⌀${fmt(d)} × ${fmt(h)} mm`);
+          if (e < 1e-6) g = primitives.cylinder({ radius: d / 2, height: h, segments });
+          else if (n.chamfer !== undefined) g = hulls.hull(primitives.cylinder({ radius: d / 2, height: h - 2 * e, segments }), primitives.cylinder({ radius: d / 2 - e, height: h, segments }));
+          else g = primitives.roundedCylinder({ radius: d / 2, height: h, roundRadius: e, segments });
+        } else g = primitives.cylinder({ radius: d / 2, height: h, segments });
         if (n.axis === 'x') g = transforms.rotateY(Math.PI / 2, g);
         else if (n.axis === 'y') g = transforms.rotateX(Math.PI / 2, g);
         return transforms.translate(vec(n.center, name(n, w)), g);
@@ -97,6 +132,56 @@ export function evaluateModel(doc: ModelDoc, values: Record<string, number>): Ev
       }
       case 'union':
         return unionOf(n.children, w);
+      case 'hull': {
+        const gs = n.children.map((c, i) => build(c, `${w}.children[${i}]`));
+        return gs.length === 1 ? gs[0] : hulls.hull(...gs);
+      }
+      case 'hole': {
+        const spec = HOLE_TABLE[n.standard];
+        const depth = num(n.depth, name(n, w));
+        if (!(depth > 0)) throw new GeoError(`${name(n, w)}: Tiefe muss größer als 0 sein`);
+        const seg = (d: number) => 4 * Math.max(8, Math.min(24, Math.round((Math.PI * d) / 2)));
+        const over = 1; // ragt über die Oberfläche hinaus, damit keine Haut stehen bleibt
+        // Aufgebaut entlang +z: Oberfläche bei z = 0, Bohrung geht nach unten bis z = -depth
+        const shaft = (d: number, from: number, to: number) => primitives.cylinder({ radius: d / 2, height: to - from, center: [0, 0, (from + to) / 2], segments: seg(d) });
+        const parts: Geom3[] = [];
+        switch (n.kind) {
+          case 'durchgang': parts.push(shaft(spec.clearance, -depth, over)); break;
+          case 'kernloch': parts.push(shaft(spec.tap, -depth, over)); break;
+          case 'einschmelz':
+            if (depth < spec.insertL) warnings.push(`${name(n, w)}: Tiefe ${fmt(depth)} mm ist kürzer als die Einschmelzmutter ${n.standard} (${spec.insertL} mm)`);
+            parts.push(shaft(spec.insertD, -depth, over));
+            break;
+          case 'senkkopf': {
+            const hHead = (spec.csHead - spec.clearance) / 2; // 90° Senkung
+            if (depth <= hHead) throw new GeoError(`${name(n, w)}: Tiefe ${fmt(depth)} mm reicht nicht für die Senkung (mind. ${fmt(hHead)} mm)`);
+            parts.push(shaft(spec.clearance, -depth, over));
+            parts.push(primitives.cylinderElliptic({ height: hHead, startRadius: [spec.clearance / 2, spec.clearance / 2], endRadius: [spec.csHead / 2, spec.csHead / 2], center: [0, 0, -hHead / 2], segments: seg(spec.csHead) }));
+            parts.push(shaft(spec.csHead, -0.001, over));
+            break;
+          }
+          case 'zylinderkopf':
+            if (depth <= spec.cbDepth) throw new GeoError(`${name(n, w)}: Tiefe ${fmt(depth)} mm reicht nicht für den Schraubenkopf (mind. ${fmt(spec.cbDepth)} mm)`);
+            parts.push(shaft(spec.clearance, -depth, over), shaft(spec.cbHead, -spec.cbDepth, over));
+            break;
+          case 'mutter': {
+            const nh = spec.nutHeight + NUT_PLAY;
+            if (depth <= nh) throw new GeoError(`${name(n, w)}: Tiefe ${fmt(depth)} mm reicht nicht für die Muttertasche (mind. ${fmt(nh)} mm)`);
+            const r = (spec.nutFlats + NUT_PLAY) / Math.sqrt(3); // Umkreis des Sechskants
+            parts.push(shaft(spec.clearance, -depth, over));
+            parts.push(transforms.rotateZ(Math.PI / 6, primitives.cylinder({ radius: r, height: nh + over, center: [0, 0, (over - nh) / 2], segments: 6 })));
+            break;
+          }
+        }
+        let g = parts.length === 1 ? parts[0] : booleans.union(...parts);
+        const dir = n.direction ?? 'z';
+        if (dir === '-z') g = transforms.rotateX(Math.PI, g);
+        else if (dir === 'x') g = transforms.rotateY(Math.PI / 2, g);
+        else if (dir === '-x') g = transforms.rotateY(-Math.PI / 2, g);
+        else if (dir === 'y') g = transforms.rotateX(-Math.PI / 2, g);
+        else if (dir === '-y') g = transforms.rotateX(Math.PI / 2, g);
+        return transforms.translate(vec(n.center, name(n, w)), g);
+      }
       case 'subtract': {
         const [base, ...cut] = n.children.map((c, i) => build(c, `${w}.children[${i}]`));
         return booleans.subtract(base, ...cut);
@@ -120,7 +205,6 @@ export function evaluateModel(doc: ModelDoc, values: Record<string, number>): Ev
   const [min, max] = measurements.measureBoundingBox(geom) as [[number, number, number], [number, number, number]];
   const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]] as [number, number, number];
 
-  const warnings: string[] = [];
   const bodies = countBodies(geom);
   if (bodies > 1) warnings.push(`Das Modell besteht aus ${bodies} getrennten Teilen. Prüfe, ob alle Elemente miteinander verbunden sind.`);
   if (min[2] < -1e-6) warnings.push(`Das Modell reicht unter die Druckplatte (z min = ${fmt(min[2])} mm).`);

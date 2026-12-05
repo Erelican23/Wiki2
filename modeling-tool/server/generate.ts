@@ -32,7 +32,7 @@ export async function generate(req: GenerateRequest, log: (s: string) => void = 
   let lastErrors: string[] = [];
   for (let attempt = 1; attempt <= 2; attempt++) {
     log(`Claude-Aufruf ${attempt} (${current.length} Zeichen)`);
-    const { text } = await askClaude(current);
+    const { text } = await askClaude(current, req.image);
     const c = checkOutput(text);
     if (c.ok) return { response: c.value, attempts: attempt, durationMs: Date.now() - t0 };
     lastErrors = c.errors;

@@ -1213,5 +1213,276 @@
     ]
    }
   }
+ },
+ {
+  "id": "montageplatte",
+  "name": "Montageplatte",
+  "description": "Platte mit runden Ecken und vier M4-Senkbohrungen",
+  "model": {
+   "format": "druckteil-modell",
+   "version": 1,
+   "name": "Montageplatte",
+   "description": "Rechteckige Platte mit abgerundeten Ecken und vier Senkbohrungen für M4",
+   "parameters": [
+    {
+     "id": "laenge",
+     "label": "Länge",
+     "unit": "mm",
+     "value": 80,
+     "min": 30,
+     "max": 300,
+     "step": 1,
+     "source": "angegeben"
+    },
+    {
+     "id": "breite",
+     "label": "Breite",
+     "unit": "mm",
+     "value": 50,
+     "min": 20,
+     "max": 300,
+     "step": 1,
+     "source": "angegeben"
+    },
+    {
+     "id": "dicke",
+     "label": "Dicke",
+     "unit": "mm",
+     "value": 5,
+     "min": 3,
+     "max": 20,
+     "step": 0.5,
+     "source": "angegeben"
+    },
+    {
+     "id": "eckradius",
+     "label": "Eckenradius",
+     "unit": "mm",
+     "value": 6,
+     "min": 0.5,
+     "max": "min(laenge, breite) / 2 - 1",
+     "step": 0.5,
+     "source": "vorschlag"
+    },
+    {
+     "id": "randabstand",
+     "label": "Bohrungsabstand vom Rand",
+     "unit": "mm",
+     "value": 8,
+     "min": 5,
+     "max": "min(laenge, breite) / 2 - 5",
+     "step": 0.5,
+     "source": "vorschlag",
+     "group": "Bohrungen"
+    }
+   ],
+   "derived": [
+    {
+     "id": "lochX",
+     "expr": "laenge / 2 - randabstand"
+    },
+    {
+     "id": "lochY",
+     "expr": "breite / 2 - randabstand"
+    },
+    {
+     "id": "lochabstandX",
+     "label": "Lochabstand Länge",
+     "unit": "mm",
+     "expr": "2 * lochX"
+    },
+    {
+     "id": "lochabstandY",
+     "label": "Lochabstand Breite",
+     "unit": "mm",
+     "expr": "2 * lochY"
+    }
+   ],
+   "constraints": [
+    {
+     "expr": "dicke",
+     "min": 3.5,
+     "message": "Für M4-Senkköpfe muss die Platte mindestens 3,5 mm dick sein."
+    }
+   ],
+   "geometry": {
+    "type": "subtract",
+    "children": [
+     {
+      "type": "box",
+      "label": "Platte",
+      "size": [
+       "laenge",
+       "breite",
+       "dicke"
+      ],
+      "center": [
+       0,
+       0,
+       "dicke / 2"
+      ],
+      "rounding": "eckradius"
+     },
+     {
+      "type": "hole",
+      "label": "Senkbohrung M4",
+      "standard": "M4",
+      "kind": "senkkopf",
+      "depth": "dicke",
+      "center": [
+       "lochX",
+       "lochY",
+       "dicke"
+      ]
+     },
+     {
+      "type": "hole",
+      "label": "Senkbohrung M4",
+      "standard": "M4",
+      "kind": "senkkopf",
+      "depth": "dicke",
+      "center": [
+       "-lochX",
+       "lochY",
+       "dicke"
+      ]
+     },
+     {
+      "type": "hole",
+      "label": "Senkbohrung M4",
+      "standard": "M4",
+      "kind": "senkkopf",
+      "depth": "dicke",
+      "center": [
+       "lochX",
+       "-lochY",
+       "dicke"
+      ]
+     },
+     {
+      "type": "hole",
+      "label": "Senkbohrung M4",
+      "standard": "M4",
+      "kind": "senkkopf",
+      "depth": "dicke",
+      "center": [
+       "-lochX",
+       "-lochY",
+       "dicke"
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "einschmelz-block",
+  "name": "Gewindeblock",
+  "description": "Block mit zwei Einschmelzmuttern M3 und gefasten Kanten",
+  "model": {
+   "format": "druckteil-modell",
+   "version": 1,
+   "name": "Gewindeblock M3",
+   "description": "Quader mit zwei Bohrungen für Einschmelzmuttern M3",
+   "parameters": [
+    {
+     "id": "laenge",
+     "label": "Länge",
+     "unit": "mm",
+     "value": 30,
+     "min": 16,
+     "max": 200,
+     "step": 1,
+     "source": "angegeben"
+    },
+    {
+     "id": "breite",
+     "label": "Breite",
+     "unit": "mm",
+     "value": 12,
+     "min": 8,
+     "max": 100,
+     "step": 1,
+     "source": "angegeben"
+    },
+    {
+     "id": "hoehe",
+     "label": "Höhe",
+     "unit": "mm",
+     "value": 10,
+     "min": 7,
+     "max": 100,
+     "step": 1,
+     "source": "angegeben"
+    },
+    {
+     "id": "fase",
+     "label": "Fase",
+     "unit": "mm",
+     "value": 0.8,
+     "min": 0,
+     "max": 3,
+     "step": 0.1,
+     "source": "vorschlag"
+    },
+    {
+     "id": "lochabstand",
+     "label": "Lochabstand",
+     "unit": "mm",
+     "value": 18,
+     "min": 0,
+     "max": "laenge - 10",
+     "step": 0.5,
+     "source": "vorschlag"
+    }
+   ],
+   "derived": [],
+   "constraints": [],
+   "geometry": {
+    "type": "subtract",
+    "children": [
+     {
+      "type": "box",
+      "label": "Block",
+      "size": [
+       "laenge",
+       "breite",
+       "hoehe"
+      ],
+      "center": [
+       0,
+       0,
+       "hoehe / 2"
+      ],
+      "chamfer": "max(fase, 0.01)",
+      "edges": "all"
+     },
+     {
+      "type": "hole",
+      "label": "Einschmelzmutter links",
+      "standard": "M3",
+      "kind": "einschmelz",
+      "depth": "hoehe - 1.5",
+      "center": [
+       "-lochabstand / 2",
+       0,
+       "hoehe"
+      ]
+     },
+     {
+      "type": "hole",
+      "label": "Einschmelzmutter rechts",
+      "standard": "M3",
+      "kind": "einschmelz",
+      "depth": "hoehe - 1.5",
+      "center": [
+       "lochabstand / 2",
+       0,
+       "hoehe"
+      ]
+     }
+    ]
+   }
+  }
  }
 ]

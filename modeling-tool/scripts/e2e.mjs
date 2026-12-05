@@ -2,7 +2,7 @@
 // Aufruf: node scripts/e2e.mjs <ausgabeordner>   (erwartet laufende App auf :5173 und FAKE_CLAUDE_LOG)
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright'); // global oder lokal installiert
-import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
+import { readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const out = process.argv[2] || '/tmp/e2e';
@@ -187,6 +187,36 @@ await page.screenshot({ path: join(out, '09-vorlagen.png') });
 await page.getByTestId('gallery').locator('.tcard').filter({ hasText: 'Winkel' }).first().click();
 await page.waitForTimeout(300);
 check('Vorlage geladen, ohne Claude-Aufruf', (await page.getByTestId('gallery').count()) === 0 && (await page.locator('input[data-param]').count()) >= 3 && cliCalls() === callsBeforeTpl, await dims());
+
+// 10) Messwerkzeug (Draufsicht auf die Vorlage)
+await page.getByRole('button', { name: 'Oben' }).click();
+await page.getByTestId('measure-toggle').click();
+const vb = await page.getByTestId('viewer').boundingBox();
+await page.mouse.click(vb.x + vb.width / 2 - 40, vb.y + vb.height / 2);
+await page.mouse.click(vb.x + vb.width / 2 + 40, vb.y + vb.height / 2);
+await page.waitForTimeout(200);
+const mtxt = (await page.getByTestId('measurebar').innerText()).replace(/\n/g, ' ');
+check('Messen: zwei Punkte ergeben Abstand mit ΔX/ΔY/ΔZ', /\d mm/.test(mtxt) && /ΔZ 0/.test(mtxt) && await page.getByTestId('measure-label').isVisible(), mtxt);
+await page.screenshot({ path: join(out, '10-messen.png') });
+await page.keyboard.press('Escape');
+check('Esc beendet das Messen', (await page.getByTestId('measurebar').count()) === 0);
+
+// 11) Bild als Eingabe
+if (logDir) {
+  await page.getByRole('button', { name: 'Neues Bauteil' }).click();
+  const fcImg = page.waitForEvent('filechooser');
+  await page.getByTitle('Foto oder Skizze anhängen').click();
+  const pngPath = join(out, 'skizze.png');
+  writeFileSync(pngPath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+  await (await fcImg).setFiles(pngPath);
+  await page.waitForTimeout(300);
+  await page.locator('textarea').fill('Bauteil wie auf der Skizze');
+  await page.locator('button.send').click();
+  await page.getByTestId('progress').waitFor({ state: 'detached', timeout: 60000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  const last = JSON.parse(readFileSync(join(logDir, readdirSync(logDir).sort().at(-1)), 'utf8'));
+  check('Bild wird an Claude übergeben', last.hasImage === true && last.args.includes('stream-json'), (await dims()));
+}
 
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));
 await browser.close();

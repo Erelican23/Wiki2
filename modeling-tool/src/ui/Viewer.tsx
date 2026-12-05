@@ -20,15 +20,23 @@ export interface ViewerProps {
   ghost?: Float32Array | null;
   /** Schnittansicht: Achse und Position (0..1 über die Bounding Box) */
   clip?: { axis: 'x' | 'y' | 'z'; pos: number; flip: boolean } | null;
+  /** Messwerkzeug: zwei Punkte auf der Oberfläche anklicken */
+  measure?: boolean;
+  onMeasure?: (m: Measurement | null) => void;
 }
+export interface Measurement { a: [number, number, number]; b: [number, number, number] | null; dist: number; d: [number, number, number] }
 
 interface Ctx {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.OrthographicCamera; controls: OrbitControls;
-  mesh: THREE.Mesh; back: THREE.Mesh; ghost: THREE.Mesh; ghostEdges: THREE.LineSegments; edges: THREE.LineSegments; grid: THREE.Group; dims: THREE.Group; plane: THREE.Plane; render: () => void;
+  mesh: THREE.Mesh; back: THREE.Mesh; ghost: THREE.Mesh; ghostEdges: THREE.LineSegments; edges: THREE.LineSegments; grid: THREE.Group; dims: THREE.Group; meas: THREE.Group; plane: THREE.Plane; render: () => void;
 }
 
 export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(props, ref) {
-  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip } = props;
+  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip, measure, onMeasure } = props;
+  const measLabel = useRef<HTMLSpanElement>(null);
+  const measPts = useRef<THREE.Vector3[]>([]);
+  const measureRef = useRef({ on: false, cb: onMeasure });
+  measureRef.current = { on: !!measure, cb: onMeasure };
   const host = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const ctx = useRef<Ctx | null>(null);
@@ -62,10 +70,19 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     const edges = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#1e3a6e', transparent: true, opacity: 0.5 }));
     const grid = new THREE.Group();
     const dims = new THREE.Group();
-    scene.add(grid, mesh, back, edges, ghost, ghostEdges, dims);
+    const meas = new THREE.Group(); meas.renderOrder = 10;
+    scene.add(grid, mesh, back, edges, ghost, ghostEdges, dims, meas);
     const render = () => {
       renderer.render(scene, camera);
       const w = el.clientWidth, h = el.clientHeight;
+      const ml = measLabel.current, pts = measPts.current;
+      if (ml) {
+        if (pts.length === 2) {
+          const v = pts[0].clone().add(pts[1]).multiplyScalar(0.5).project(camera);
+          ml.style.display = '';
+          ml.style.transform = `translate(${(v.x * 0.5 + 0.5) * w}px, ${(-v.y * 0.5 + 0.5) * h}px) translate(-50%, -140%)`;
+        } else ml.style.display = 'none';
+      }
       for (const { el: l, p } of labelPos.current) {
         const v = p.clone().project(camera);
         l.style.transform = `translate(${(v.x * 0.5 + 0.5) * w}px, ${(-v.y * 0.5 + 0.5) * h}px) translate(-50%, -50%)`;
@@ -81,7 +98,55 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
-    ctx.current = { renderer, scene, camera, controls, mesh, back, ghost, ghostEdges, edges, grid, dims, plane, render };
+    ctx.current = { renderer, scene, camera, controls, mesh, back, ghost, ghostEdges, edges, grid, dims, meas, plane, render };
+
+    // Messen: Klick ohne Ziehen wählt einen Punkt; Ecken in der Nähe rasten ein
+    let down: { x: number; y: number } | null = null;
+    const onDown = (e: PointerEvent) => { down = { x: e.clientX, y: e.clientY }; };
+    const onUp = (e: PointerEvent) => {
+      if (!measureRef.current.on || !down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
+      const hits = ray.intersectObject(mesh, false).filter((hh) => !renderer.localClippingEnabled || !(mesh.material as THREE.Material).clippingPlanes?.length || plane.distanceToPoint(hh.point) >= 0);
+      const hit = hits[0];
+      if (!hit || !hit.face) return;
+      let p = hit.point.clone();
+      const pos = (mesh.geometry.getAttribute('position') as THREE.BufferAttribute);
+      const toPx = (v: THREE.Vector3) => { const q = v.clone().project(camera); return new THREE.Vector2((q.x * 0.5 + 0.5) * r.width, (-q.y * 0.5 + 0.5) * r.height); };
+      const hp = toPx(p);
+      let best = 10;
+      for (const i of [hit.face.a, hit.face.b, hit.face.c]) {
+        const v = new THREE.Vector3().fromBufferAttribute(pos, i);
+        const dpx = toPx(v).distanceTo(hp);
+        if (dpx < best) { best = dpx; p = v; }
+      }
+      const pts = measPts.current.length >= 2 ? [] : [...measPts.current];
+      pts.push(p);
+      measPts.current = pts;
+      drawMeasure();
+      const a = pts[0], b = pts[1];
+      measureRef.current.cb?.(b ? { a: a.toArray(), b: b.toArray(), dist: a.distanceTo(b), d: [Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.z - a.z)] } : { a: a.toArray(), b: null, dist: 0, d: [0, 0, 0] });
+    };
+    const drawMeasure = () => {
+      meas.children.forEach((o) => (o as THREE.Mesh).geometry?.dispose());
+      meas.clear();
+      const pts = measPts.current;
+      const scale = ((HALF / camera.zoom) * 2 * 5) / Math.max(el.clientHeight, 1);
+      for (const p of pts) {
+        const s = new THREE.Mesh(new THREE.SphereGeometry(scale, 16, 12), new THREE.MeshBasicMaterial({ color: '#10b981', depthTest: false }));
+        s.position.copy(p); s.renderOrder = 11; meas.add(s);
+      }
+      if (pts.length === 2) {
+        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: '#10b981', depthTest: false }));
+        l.renderOrder = 11; meas.add(l);
+        if (measLabel.current) measLabel.current.textContent = `${formatGermanNumber(pts[0].distanceTo(pts[1]), 2)} mm`;
+      }
+      render();
+    };
+    (ctx.current as unknown as { clearMeasure: () => void }).clearMeasure = () => { measPts.current = []; drawMeasure(); };
+    renderer.domElement.addEventListener('pointerdown', onDown);
+    renderer.domElement.addEventListener('pointerup', onUp);
     if (import.meta.env.DEV) (window as unknown as { __viewer: unknown }).__viewer = { camera, controls, render };
     resize();
     return () => { ro.disconnect(); controls.dispose(); renderer.dispose(); renderer.domElement.remove(); ctx.current = null; };
@@ -156,11 +221,19 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     c.render();
   };
   useImperativeHandle(ref, () => ({ setView }));
+  // Messung verwerfen, wenn das Werkzeug aus ist oder sich die Geometrie ändert
+  useEffect(() => {
+    const c = ctx.current as unknown as { clearMeasure?: () => void } | null;
+    c?.clearMeasure?.();
+    measureRef.current.cb?.(null);
+  }, [measure, triangles]);
+  useEffect(() => { if (host.current) host.current.style.cursor = measure ? 'crosshair' : ''; }, [measure]);
   useEffect(() => { if (fitKey > 0) setView('iso'); }, [fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="viewer-canvas" ref={host} data-testid="viewer">
       <div className="dim-labels" ref={labels} />
+      <div className="dim-labels"><span className="dimlabel meas" ref={measLabel} style={{ display: 'none' }} data-testid="measure-label" /></div>
     </div>
   );
 });

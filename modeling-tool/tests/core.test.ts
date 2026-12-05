@@ -195,3 +195,59 @@ describe('Vorlagen', () => {
     }
   });
 });
+
+describe('Formen und Normteil-Bohrungen', () => {
+  const mk = (geometry: unknown, params: { id: string; value: number }[] = []): ModelDoc => {
+    const doc = { format: 'druckteil-modell', version: 1, name: 'T', parameters: params.map((p) => ({ ...p, label: p.id, unit: 'mm', source: 'angegeben' })), geometry };
+    const errs = validateModelDoc(doc);
+    if (errs.length) throw new Error(errs.join('; '));
+    return doc as unknown as ModelDoc;
+  };
+  const vol = (r: EvalSuccess) => { const t = triangulate(r.geom); let v = 0; for (let i = 0; i < t.length; i += 9) v += (t[i] * (t[i + 4] * t[i + 8] - t[i + 5] * t[i + 7]) - t[i + 1] * (t[i + 3] * t[i + 8] - t[i + 5] * t[i + 6]) + t[i + 2] * (t[i + 3] * t[i + 7] - t[i + 4] * t[i + 6])) / 6; return v; };
+  const plate = { type: 'box', size: [30, 30, 10], center: [0, 0, 5] };
+
+  it('gerundete und gefaste Quader behalten ihre Außenmaße und verlieren Volumen', () => {
+    for (const extra of [{ rounding: 3 }, { rounding: 2, edges: 'all' }, { chamfer: 2 }, { chamfer: 1.5, edges: 'all' }]) {
+      const r = ok(evaluateModel(mk({ ...plate, ...extra }), {}));
+      expect(r.bbox.size.map((x) => Math.round(x * 1000) / 1000)).toEqual([30, 30, 10]);
+      expect(vol(r)).toBeLessThan(9000 - 5);
+      expect(r.bbox.min[2]).toBeCloseTo(0, 6);
+    }
+    expect(evaluateModel(mk({ ...plate, rounding: 'r' }, [{ id: 'r', value: 15 }]), {}).ok).toBe(false);
+  });
+  it('lehnt widersprüchliche Formfelder ab', () => {
+    expect(validateModelDoc({ format: 'druckteil-modell', version: 1, name: 'T', parameters: [], geometry: { ...plate, rounding: 1, chamfer: 1 } }).join()).toMatch(/nicht gleichzeitig/);
+    expect(validateModelDoc({ format: 'druckteil-modell', version: 1, name: 'T', parameters: [], geometry: { type: 'hole', standard: 'M7', kind: 'durchgang', depth: 5 } }).join()).toMatch(/standard/);
+  });
+  it('Kegel, gefaste Zylinder und Hülle', () => {
+    const cone = ok(evaluateModel(mk({ type: 'cylinder', diameter: 20, diameterTop: 10, height: 10, center: [0, 0, 5] }), {}));
+    near(cone.bbox.size[0], 20, 0.01);
+    const ch = ok(evaluateModel(mk({ type: 'cylinder', diameter: 20, chamfer: 1, height: 10, center: [0, 0, 5] }), {}));
+    near(ch.bbox.size[2], 10);
+    const hull = ok(evaluateModel(mk({ type: 'hull', children: [{ type: 'cylinder', diameter: 10, height: 4, center: [-20, 0, 2] }, { type: 'cylinder', diameter: 6, height: 4, center: [20, 0, 2] }] }), {}));
+    near(hull.bbox.size[0], 48, 0.01);
+    expect(hull.bodies).toBe(1);
+  });
+  it('Normbohrungen erzeugen die Tabellenmaße und bleiben ein Körper', () => {
+    const drill = (kind: string, direction?: string) => ok(evaluateModel(mk({ type: 'subtract', children: [plate, { type: 'hole', standard: 'M3', kind, depth: 10, center: direction === '-z' ? [0, 0, 0] : [0, 0, 10], ...(direction ? { direction } : {}) }] }), {}));
+    const solid = 9000;
+    const through = solid - vol(drill('durchgang'));
+    near(through, Math.PI * 1.7 * 1.7 * 10, 3); // Ø 3,4 mm, polygonal leicht kleiner
+    expect(solid - vol(drill('kernloch'))).toBeLessThan(through);
+    for (const k of ['senkkopf', 'zylinderkopf', 'mutter', 'einschmelz']) {
+      const r = drill(k);
+      expect(solid - vol(r)).toBeGreaterThan(through);
+      expect(r.bodies).toBe(1);
+      expect(r.bbox.size.map((x) => Math.round(x))).toEqual([30, 30, 10]);
+    }
+    // Muttertasche von unten: gleiche Volumenabnahme wie von oben
+    near(vol(drill('mutter', '-z')), vol(drill('mutter')), 0.5);
+    // Kurze Einschmelzbohrung warnt
+    const short = ok(evaluateModel(mk({ type: 'subtract', children: [plate, { type: 'hole', standard: 'M3', kind: 'einschmelz', depth: 4, center: [0, 0, 10] }] }), {}));
+    expect(short.warnings.join()).toMatch(/kürzer als die Einschmelzmutter/);
+  });
+  it('seitliche Bohrung entlang +x', () => {
+    const r = ok(evaluateModel(mk({ type: 'subtract', children: [plate, { type: 'hole', standard: 'M4', kind: 'durchgang', depth: 30, center: [15, 0, 5], direction: 'x' }] }), {}));
+    near(9000 - vol(r), Math.PI * 2.25 * 2.25 * 30, 6);
+  });
+});

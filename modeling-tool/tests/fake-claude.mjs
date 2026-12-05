@@ -11,10 +11,19 @@ if (process.argv[2] === 'auth') { console.log(JSON.stringify({ loggedIn: true, a
 let input = '';
 process.stdin.on('data', (d) => (input += d));
 process.stdin.on('end', () => {
+  // stream-json-Eingabe (mit Bild): Text aus der Nutzernachricht holen
+  const streaming = process.argv.includes('--input-format');
+  let hasImage = false;
+  if (streaming) {
+    const msg = JSON.parse(input.trim().split('\n')[0]);
+    hasImage = msg.message.content.some((b) => b.type === 'image' && b.source?.data?.length > 0);
+    input = msg.message.content.find((b) => b.type === 'text').text;
+    if (!process.argv.includes('--verbose') || !process.argv.includes('stream-json')) { console.error('stream-json braucht --output-format stream-json --verbose'); process.exit(1); }
+  }
   if (process.env.FAKE_CLAUDE_LOG) {
     mkdirSync(process.env.FAKE_CLAUDE_LOG, { recursive: true });
     const n = readdirSync(process.env.FAKE_CLAUDE_LOG).length;
-    writeFileSync(join(process.env.FAKE_CLAUDE_LOG, `${String(n).padStart(3, '0')}.txt`), JSON.stringify({ args: process.argv.slice(2), prompt: input }));
+    writeFileSync(join(process.env.FAKE_CLAUDE_LOG, `${String(n).padStart(3, '0')}.txt`), JSON.stringify({ args: process.argv.slice(2), prompt: input, hasImage }));
   }
   const task = input.slice(input.lastIndexOf('## Aufgabe'));
   const fx = (f) => JSON.parse(readFileSync(join(here, 'fixtures', `${f}.json`), 'utf8'));
@@ -28,11 +37,13 @@ process.stdin.on('end', () => {
       if (m) p.value = Number(m[1]);
     }
   }
-  else if (/Abstandshalter/i.test(task)) resp = fx('abstandshalter');
+  else if (/Abstandshalter/i.test(task) || (hasImage && /Bild beigefügt/.test(input))) resp = fx('abstandshalter');
   else if (/Geh[äa]use/i.test(task) && !/Vorschlag|Antwort des Nutzers/i.test(task)) resp = { status: 'rueckfrage', fragen: [{ frage: 'Welche Innenmaße (Länge × Breite × Höhe in mm) soll das Gehäuse haben?', optionen: ['60 × 40 × 20 mm', '80 × 50 × 25 mm'] }] };
   else resp = fx('u-halter');
   const text = /FENCE/.test(task) ? 'Hier ist das Modell:\n```json\n' + JSON.stringify(resp) + '\n```' : JSON.stringify(resp);
   setTimeout(() => {
-    process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 5, total_cost_usd: 0 }));
+    const result = { type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 5, total_cost_usd: 0 };
+    if (streaming) process.stdout.write([{ type: 'system', subtype: 'init' }, { type: 'assistant', message: { content: [{ type: 'text', text }] } }, result].map((x) => JSON.stringify(x)).join('\n') + '\n');
+    else process.stdout.write(JSON.stringify(result));
   }, Number(process.env.FAKE_CLAUDE_DELAY || 0));
 });

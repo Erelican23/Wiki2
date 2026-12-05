@@ -39,7 +39,19 @@ Keine Vergleiche, keine Bedingungen, kein JavaScript.
 
 Knoten (nur diese Typen, keine weiteren Felder):
 - {"type":"box","size":[x,y,z],"center":[x,y,z]}                 Quader, center optional (Standard 0,0,0)
+    optional "rounding":r ODER "chamfer":c  Kanten runden/fasen; "edges":"vertical" (Standard, nur senkrechte Kanten,
+    druckfreundlich) oder "all" (alle Kanten)
 - {"type":"cylinder","diameter":d,"height":h,"center":[x,y,z],"axis":"z"}   Zylinder entlang axis x|y|z (Standard z), zentriert auf center
+    optional genau eins von: "diameterTop":d2 (Kegelstumpf), "chamfer":c (beide Stirnkanten gefast), "rounding":r
+- {"type":"hull","children":[Knoten,...]}   konvexe Hülle (z. B. Langloch, abgerundete Platte, Übergänge)
+- {"type":"hole","standard":"M3","kind":"durchgang","depth":t,"center":[x,y,z],"direction":"z"}   Normbohrung (nur in subtract verwenden!)
+    standard: M2 | M2.5 | M3 | M4 | M5 | M6 | M8
+    kind: "durchgang" (Durchgangsloch), "kernloch" (Schraube direkt in Kunststoff), "senkkopf" (90°-Senkung),
+          "zylinderkopf" (Senkbohrung für Innensechskant-Kopf), "mutter" (Sechskant-Muttertasche + Durchgang),
+          "einschmelz" (Bohrung für Gewinde-Einschmelzmutter)
+    center: Mittelpunkt auf der Oberfläche, an der Kopf/Mutter/Öffnung liegt. direction: Richtung, in die diese
+    Öffnung zeigt (z | -z | x | -x | y | -y, Standard z = Öffnung oben). Die Bohrung geht depth mm in die Gegenrichtung.
+    Durchmesser, Kopf- und Mutternmaße inkl. Druckzugabe kommen aus einer Normtabelle; du gibst sie NICHT selbst an.
 - {"type":"translate","offset":[x,y,z],"children":[Knoten,...]}
 - {"type":"rotate","angles":[ax,ay,az],"children":[Knoten,...]}   Grad, um den Ursprung
 - {"type":"union","children":[Knoten,...]}
@@ -58,7 +70,13 @@ Jeder Knoten darf zusätzlich "label":"Deutsche Beschreibung" haben (empfohlen).
   werden über Ausdrücke an die tatsächliche Außenkante gekoppelt und überlappen den Grundkörper um 0.01 mm, damit sie verbunden bleiben.
 - Abzuziehende Körper (Bohrungen, Ausschnitte) ragen an offenen Seiten mindestens 1 mm über die Oberfläche hinaus.
 - Lege "constraints" an, die unsinnige Kombinationen verhindern (z. B. Bohrung größer als Lasche, Restwand < 0.8 mm).
-- Langloch = union aus einem box-Mittelstück (Länge = Gesamtlänge - Breite) und zwei Zylindern an dessen Enden.
+- Langloch = hull aus zwei Zylindern an den Enden (Mittenabstand = Gesamtlänge - Breite).
+- Nennt der Nutzer eine Schraubengröße (z. B. „für M4“, „M3-Senkkopf“, „Einschmelzmutter M3“), verwende einen hole-Knoten
+  mit passendem kind statt eines selbst bemessenen Zylinders. Nennt er einen Bohrungsdurchmesser in mm, nimm einen Zylinder
+  mit diesem Durchmesser als Parameter.
+- Die Schraubengröße ist kein Zahlenparameter; ein Wechsel (z. B. M3 → M4) ist eine Änderung per Folgeprompt.
+- Abgerundete Ecken an Platten und Gehäusen: box mit "rounding" (edges "vertical"). Fasen an der Unterkante vermeiden
+  „Elefantenfuß“; unten keine Rundung mit edges "all" bei großen Radien (Überhang).
 - Rückfrage nur, wenn ein fehlendes Maß die Form wesentlich verändert UND der Nutzer nicht ausdrücklich Vorschlagswerte
   bzw. einen ersten Entwurf erlaubt hat. Kleinigkeiten (Randabstände, Laschenmaße, wenn erlaubt) schlägst du mit source "vorschlag" vor.
 - Halte das Modell überschaubar (höchstens ca. 60 Knoten).
@@ -124,6 +142,7 @@ export function buildPrompt(req: GenerateRequest, tol?: Tolerances | null): stri
   } else {
     parts.push('Erstelle ein neues Modell.', '', `Wunsch des Nutzers: ${req.prompt}`);
   }
+  if (req.image) parts.push('', 'Der Nutzer hat ein Bild beigefügt (Skizze, Foto oder Zeichnung). Übernimm daraus Form und Anordnung; Maße, die im Bild lesbar beschriftet sind, gelten als "angegeben". Maße, die du nur schätzt, sind "vorschlag" und werden in "hinweise" erwähnt.');
   if (req.allowSuggestions) parts.push('', 'Der Nutzer wünscht ausdrücklich einen ersten Entwurf: stelle keine Rückfrage, sondern ergänze fehlende Maße als sichtbare Vorschlagswerte (source "vorschlag").');
   parts.push('', 'Antworte jetzt nur mit dem JSON-Objekt.');
   return parts.join('\n');

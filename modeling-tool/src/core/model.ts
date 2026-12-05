@@ -9,6 +9,12 @@ export const MODEL_FORMAT = 'druckteil-modell';
 export const MODEL_VERSION = 1;
 
 export type Vec3 = [Value, Value, Value];
+export const HOLE_STANDARDS = ['M2', 'M2.5', 'M3', 'M4', 'M5', 'M6', 'M8'] as const;
+export const HOLE_KINDS = ['durchgang', 'kernloch', 'senkkopf', 'zylinderkopf', 'mutter', 'einschmelz'] as const;
+export const HOLE_DIRECTIONS = ['z', '-z', 'x', '-x', 'y', '-y'] as const;
+export type HoleStandard = (typeof HOLE_STANDARDS)[number];
+export type HoleKind = (typeof HOLE_KINDS)[number];
+export type HoleDirection = (typeof HOLE_DIRECTIONS)[number];
 
 export interface Param {
   id: string;
@@ -40,8 +46,10 @@ export interface Constraint {
 }
 
 export type GeoNode =
-  | { type: 'box'; size: Vec3; center?: Vec3; label?: string }
-  | { type: 'cylinder'; diameter: Value; height: Value; center?: Vec3; axis?: 'x' | 'y' | 'z'; segments?: number; label?: string }
+  | { type: 'box'; size: Vec3; center?: Vec3; rounding?: Value; chamfer?: Value; edges?: 'vertical' | 'all'; label?: string }
+  | { type: 'cylinder'; diameter: Value; height: Value; center?: Vec3; axis?: 'x' | 'y' | 'z'; segments?: number; diameterTop?: Value; chamfer?: Value; rounding?: Value; label?: string }
+  | { type: 'hull'; children: GeoNode[]; label?: string }
+  | { type: 'hole'; standard: HoleStandard; kind: HoleKind; depth: Value; center?: Vec3; direction?: HoleDirection; label?: string }
   | { type: 'translate'; offset: Vec3; children: GeoNode[]; label?: string }
   | { type: 'rotate'; angles: Vec3; children: GeoNode[]; label?: string }
   | { type: 'union'; children: GeoNode[]; label?: string }
@@ -73,8 +81,10 @@ export const MAX_DEPTH = 24;
 export const MAX_PARAMS = 60;
 
 const NODE_KEYS: Record<string, string[]> = {
-  box: ['type', 'size', 'center', 'label'],
-  cylinder: ['type', 'diameter', 'height', 'center', 'axis', 'segments', 'label'],
+  box: ['type', 'size', 'center', 'rounding', 'chamfer', 'edges', 'label'],
+  cylinder: ['type', 'diameter', 'height', 'center', 'axis', 'segments', 'diameterTop', 'chamfer', 'rounding', 'label'],
+  hull: ['type', 'children', 'label'],
+  hole: ['type', 'standard', 'kind', 'depth', 'center', 'direction', 'label'],
   translate: ['type', 'offset', 'children', 'label'],
   rotate: ['type', 'angles', 'children', 'label'],
   union: ['type', 'children', 'label'],
@@ -171,17 +181,31 @@ export function validateModelDoc(doc: unknown): string[] {
     if (n.label !== undefined && typeof n.label !== 'string') errs.push(`${w}: label muss Text sein`);
     if (n.center !== undefined) vec(n.center, `${w}.center`);
     switch (t) {
-      case 'box': vec(n.size, `${w}.size`); break;
+      case 'box':
+        vec(n.size, `${w}.size`);
+        if (n.rounding !== undefined) checkExpr(n.rounding, `${w}.rounding`, known);
+        if (n.chamfer !== undefined) checkExpr(n.chamfer, `${w}.chamfer`, known);
+        if (n.rounding !== undefined && n.chamfer !== undefined) errs.push(`${w} (box): rounding und chamfer nicht gleichzeitig`);
+        if (n.edges !== undefined && !['vertical', 'all'].includes(n.edges as string)) errs.push(`${w}.edges muss "vertical" oder "all" sein`);
+        break;
+      case 'hole':
+        if (!HOLE_STANDARDS.includes(n.standard as HoleStandard)) errs.push(`${w}.standard muss eines von ${HOLE_STANDARDS.join(', ')} sein`);
+        if (!HOLE_KINDS.includes(n.kind as HoleKind)) errs.push(`${w}.kind muss eines von ${HOLE_KINDS.join(', ')} sein`);
+        if (n.direction !== undefined && !HOLE_DIRECTIONS.includes(n.direction as HoleDirection)) errs.push(`${w}.direction muss eines von ${HOLE_DIRECTIONS.join(', ')} sein`);
+        checkExpr(n.depth, `${w}.depth`, known);
+        break;
       case 'cylinder':
         checkExpr(n.diameter, `${w}.diameter`, known);
         checkExpr(n.height, `${w}.height`, known);
+        for (const k of ['diameterTop', 'chamfer', 'rounding'] as const) if (n[k] !== undefined) checkExpr(n[k], `${w}.${k}`, known);
+        if ([n.diameterTop, n.chamfer, n.rounding].filter((x) => x !== undefined).length > 1) errs.push(`${w} (cylinder): diameterTop, chamfer und rounding schließen sich gegenseitig aus`);
         if (n.axis !== undefined && !['x', 'y', 'z'].includes(n.axis as string)) errs.push(`${w}.axis muss x, y oder z sein`);
         if (n.segments !== undefined && !(Number.isInteger(n.segments) && (n.segments as number) >= 8 && (n.segments as number) <= 256)) errs.push(`${w}.segments muss eine ganze Zahl von 8 bis 256 sein`);
         break;
       case 'translate': vec(n.offset, `${w}.offset`); break;
       case 'rotate': vec(n.angles, `${w}.angles`); break;
     }
-    if (['translate', 'rotate', 'union', 'subtract'].includes(t)) {
+    if (['translate', 'rotate', 'union', 'subtract', 'hull'].includes(t)) {
       const ch = n.children;
       if (!Array.isArray(ch) || ch.length === 0) { errs.push(`${w} (${t}): children muss eine nicht leere Liste sein`); return; }
       if (t === 'subtract' && ch.length < 2) errs.push(`${w} (subtract): mindestens 2 Kinder nötig (Grundkörper, dann abzuziehende Körper)`);
