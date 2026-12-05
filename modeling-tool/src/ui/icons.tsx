@@ -36,6 +36,16 @@ const P: Record<string, string> = {
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z|M12 7v5l3 2',
   file: 'M6 2h9l5 5v15H6z|M14 2v6h6',
   stop: 'M6 6h12v12H6z',
+  orbit: 'M12 3a9 9 0 1 0 9 9|m21 3-4 4|M17 3h4v4',
+  panel: 'M3 4h18v16H3z|M9 4v16',
+  panelR: 'M3 4h18v16H3z|M15 4v16',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z|M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  history: 'M3 12a9 9 0 1 0 3-6.7L3 8|M3 3v5h5|M12 7v5l3 2',
+  keyboard: 'M3 6h18v12H3z|M7 10h.01M11 10h.01M15 10h.01M7 14h10',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z|M12 11v5M12 8v.01',
 };
 
 export function Icon({ name, size = 16, className = '' }: { name: keyof typeof P | string; size?: number; className?: string }) {

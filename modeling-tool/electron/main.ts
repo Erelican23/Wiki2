@@ -28,9 +28,9 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     win = new BrowserWindow({
-      width: 1440, height: 900, minWidth: 1100, minHeight: 680,
+      width: 1440, height: 900, minWidth: 1000, minHeight: 640,
       title: 'Druckteil-Konstrukteur',
-      backgroundColor: '#f4f6f9',
+      backgroundColor: '#eceef0',
       autoHideMenuBar: true,
       show: false,
       icon: join(app.getAppPath(), 'build', 'icon.png'),

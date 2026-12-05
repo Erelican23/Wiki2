@@ -7,11 +7,11 @@
  * Auf importierten Netzen gibt es keine Formel: dort werden feste Koordinaten gespeichert.
  */
 import { evalValue, formatGermanNumber, type Value } from './expr';
-import { HOLE_TABLE } from './holes';
+import { HOLE_TABLE, holeDefaultDiameter, holeMaxDiameter } from './holes';
 import { HOLE_STANDARDS, validateModelDoc, type GeoNode, type HoleDirection, type HoleKind, type HoleStandard, type ModelDoc, type Param } from './model';
 
 export type ElementKind = 'hole' | 'rundloch' | 'langloch' | 'tasche' | 'zapfen';
-export interface ElementSpec { kind: ElementKind; holeKind?: HoleKind; standard?: HoleStandard }
+export interface ElementSpec { kind: ElementKind; holeKind?: HoleKind; standard?: HoleStandard; /** eigener Bohrungsdurchmesser in mm (sonst Normwert) */ diameter?: number }
 
 export interface PaletteItem { id: string; label: string; hint: string; spec: ElementSpec; icon: string }
 export const PALETTE: PaletteItem[] = [
@@ -48,6 +48,24 @@ const sum = (...t: (Value | string)[]) => {
 };
 const half = (v: Value | string) => `${ex(v)} / 2`;
 const neg = (v: Value | string) => `-${ex(v)}`;
+
+/**
+ * Ersetzt Bezeichner abgeleiteter Maße durch ihre Formel (rekursiv).
+ * Grenzen (min/max) von Parametern dürfen nur auf Parameter verweisen, Flächengrößen können aber
+ * abgeleitete Maße enthalten (z. B. lichteWeite beim U-Halter).
+ */
+export function inlineDerived(expr: Value | undefined, doc: ModelDoc): Value | undefined {
+  if (typeof expr !== 'string') return expr;
+  const map = new Map((doc.derived ?? []).map((d) => [d.id, d.expr]));
+  if (!map.size) return expr;
+  let out = expr;
+  for (let i = 0; i < 32; i++) {
+    let changed = false;
+    out = out.replace(/(?<![\w.])[A-Za-z_]\w*/g, (id) => { const e = map.get(id); if (e === undefined) return id; changed = true; return `(${e})`; });
+    if (!changed) return out;
+  }
+  return out;
+}
 
 interface Face {
   owner: 'box' | 'cylinder' | 'mesh';
@@ -173,14 +191,20 @@ export function placeElement(doc: ModelDoc, values: Record<string, number>, scop
   const kindName = spec.kind === 'hole' ? { durchgang: 'Durchgangsbohrung', kernloch: 'Kernloch', senkkopf: 'Senkbohrung', zylinderkopf: 'Zylinderkopf-Senkung', mutter: 'Muttertasche', einschmelz: 'Einschmelzmutter' }[holeKind] + ` ${std}` : { rundloch: 'Rundes Loch', langloch: 'Langloch', tasche: 'Rechtecktasche', zapfen: 'Zapfen' }[spec.kind];
   const group = `${kindName} ${k}`;
   const params: Param[] = [];
-  const add = (p: Omit<Param, 'source' | 'group'>) => { params.push({ ...p, source: 'angegeben', group }); return p.id; };
+  const add = (p: Omit<Param, 'source' | 'group'>) => { params.push({ ...p, min: inlineDerived(p.min, doc), max: inlineDerived(p.max, doc), source: 'angegeben', group }); if (p.min === undefined) delete params[params.length - 1].min; if (p.max === undefined) delete params[params.length - 1].max; return p.id; };
 
   const others = ([0, 1, 2] as Axis[]).filter((a) => a !== face.axis);
   const isMesh = face.owner === 'mesh';
   // Platzbedarf des Elements (Radius) für die Grenzen
   const spec0 = HOLE_TABLE[std];
+  const normD = holeDefaultDiameter(std, holeKind);
+  const maxD0 = holeMaxDiameter(std, holeKind);
+  if (spec.kind === 'hole' && spec.diameter !== undefined && (!(spec.diameter > 0) || (maxD0 !== undefined && spec.diameter > maxD0))) {
+    return { error: maxD0 !== undefined ? `Der Bohrungsdurchmesser muss zwischen 0,5 und ${formatGermanNumber(maxD0, 1)} mm liegen, damit der Kopf bzw. die Mutter größer bleibt.` : 'Der Bohrungsdurchmesser muss größer als 0 sein.' };
+  }
+  const holeD = spec.diameter ?? normD;
   const footprint = spec.kind === 'hole'
-    ? ({ durchgang: spec0.clearance, kernloch: spec0.tap, senkkopf: spec0.csHead, zylinderkopf: spec0.cbHead, mutter: (spec0.nutFlats + 0.3) * 1.155, einschmelz: spec0.insertD }[holeKind]) / 2
+    ? Math.max(holeD, ({ durchgang: 0, kernloch: 0, senkkopf: spec0.csHead, zylinderkopf: spec0.cbHead, mutter: (spec0.nutFlats + 0.3) * 1.155, einschmelz: 0 }[holeKind])) / 2
     : spec.kind === 'rundloch' ? 2.5 : spec.kind === 'zapfen' ? 3 : spec.kind === 'langloch' ? 5 : 7.5;
 
   // Position: Abstand von der Flächenmitte (bzw. absolut auf Netzen)
@@ -233,7 +257,9 @@ export function placeElement(doc: ModelDoc, values: Record<string, number>, scop
         const id = add({ id: `${P}Tiefe`, label: holeKind === 'einschmelz' ? 'Bohrtiefe (Einsatz + Zugabe)' : 'Bohrtiefe', unit: 'mm', value: Math.round(Math.min(def, measured) * 10) / 10, min: holeKind === 'einschmelz' ? spec0.insertL : 1, step: 0.5, ...(thickExpr ? { max: thickExpr } : {}) });
         depth = id;
       } else depth = throughDepth();
-      node = { type: 'hole', standard: std, kind: holeKind, depth, center: centerOn(), direction: dirName, label: group };
+      const dLabel = holeKind === 'kernloch' ? 'Kernlochdurchmesser' : holeKind === 'einschmelz' ? 'Bohrung für den Einsatz' : 'Bohrungsdurchmesser';
+      const dId = add({ id: `${P}D`, label: dLabel, unit: 'mm', value: Math.round(holeD * 100) / 100, min: 0.5, step: 0.1, ...(maxD0 !== undefined ? { max: Math.round(maxD0 * 100) / 100 } : {}), hint: `Norm ${std}: ${formatGermanNumber(normD, 1)} mm` });
+      node = { type: 'hole', standard: std, kind: holeKind, depth, center: centerOn(), direction: dirName, diameter: dId, label: group };
       break;
     }
     case 'rundloch': {

@@ -1,0 +1,188 @@
+/** Dialoge (Radix: Esc, Fokusfalle, Beschriftung) und die Meldungsleiste. */
+import * as Dialog from '@radix-ui/react-dialog';
+import { useEffect, useState, type ReactNode } from 'react';
+import { formatGermanNumber, parseGermanNumber } from '../core/expr';
+import { getSettings, type AppSettings } from './api';
+import { Icon } from './icons';
+import { desktop, isDesktop } from './platform';
+import { TEMPLATES, useTemplateThumbs } from './PromptStrip';
+import * as A from './state/actions';
+import { set, useApp, type CliStatus } from './state/store';
+import { IconButton } from './ui';
+
+const fmt = (n: number, d = 1) => formatGermanNumber(n, d);
+
+function Shell({ open, onClose, title, wide, children, testid, desc }: { open: boolean; onClose: () => void; title: string; wide?: boolean; children: ReactNode; testid?: string; desc?: string }) {
+  return (
+    <Dialog.Root open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="overlay" />
+        <Dialog.Content className={`dialog ${wide ? 'wide' : ''}`} data-testid={testid}>
+          <div className="dlg-h"><Dialog.Title>{title}</Dialog.Title><Dialog.Close asChild><IconButton icon="x" label="Schließen" /></Dialog.Close></div>
+          {desc ? <Dialog.Description className="hint">{desc}</Dialog.Description> : <Dialog.Description className="sr-only">{title}</Dialog.Description>}
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+export function Dialogs() {
+  const dialog = useApp((s) => s.dialog);
+  const pick = useApp((s) => s.pick3mf);
+  const close = () => set({ dialog: null });
+  return (
+    <>
+      {dialog === 'settings' && <SettingsDialog onClose={close} />}
+      {dialog === 'templates' && <TemplatesDialog onClose={close} />}
+      {dialog === 'shortcuts' && <ShortcutsDialog onClose={close} />}
+      {pick && (
+        <Shell open onClose={() => set({ pick3mf: null })} title={`Objekt aus „${pick.file}“`} testid="pick3mf"
+          desc={`Die Datei enthält ${pick.objects.length} Objekte. Eines wählen oder alle zusammen mit ihrer Lage aus dem Slicer übernehmen.`}>
+          {pick.warnings.length > 0 && <div className="callout warn"><Icon name="warn" size={14} /><div>{pick.warnings.map((w, i) => <div key={i}>{w}</div>)}</div></div>}
+          <div className="pick-list">
+            {pick.objects.map((o, i) => (
+              <button key={i} type="button" className="pick-row" onClick={() => void A.choose3mf([o], o.name)}>
+                <b>{o.name}</b><span>{fmt(o.size[0])} × {fmt(o.size[1])} × {fmt(o.size[2])} mm · {(o.triangles.length / 9).toLocaleString('de-DE')} Dreiecke</span>
+              </button>
+            ))}
+          </div>
+          <div className="dlg-f"><button type="button" className="btn primary" onClick={() => void A.choose3mf(pick.objects, pick.file.replace(/\.[^.]+$/, ''))}>Alle zusammen übernehmen</button></div>
+        </Shell>
+      )}
+    </>
+  );
+}
+
+function TemplatesDialog({ onClose }: { onClose: () => void }) {
+  const thumbs = useTemplateThumbs();
+  return (
+    <Shell open onClose={onClose} title="Vorlagen" wide testid="gallery" desc="Sofort bearbeitbare Startpunkte. Das aktuelle Bauteil bleibt im Verlauf und lässt sich mit Strg+Z zurückholen.">
+      <div className="tgrid big">
+        {TEMPLATES.map((t) => (
+          <button key={t.id} type="button" className="tcard" onClick={() => void A.loadTemplate(t)} data-template={t.id}>
+            <span className="thumb">{thumbs[t.id] ? <img src={thumbs[t.id]} alt="" /> : <span className="spin" />}</span>
+            <b>{t.name}</b><span className="small">{t.description}</span>
+          </button>
+        ))}
+      </div>
+    </Shell>
+  );
+}
+
+const KEYS: [string, string][] = [
+  ['Strg+Z / Strg+Y', 'Rückgängig / Wiederholen'], ['Strg+S', 'Speichern'], ['Strg+Umschalt+S', 'Speichern unter'], ['Strg+O', 'Öffnen'], ['Strg+N', 'Neues Bauteil'],
+  ['Strg+E', 'STL speichern'], ['V', 'Drehen'], ['I', 'Einfügen'], ['M', 'Messen'], ['S', 'Schnitt'], ['1 bis 4', 'Ansicht Iso, Oben, Vorne, Seite'], ['F', 'Einpassen'],
+  ['Esc', 'Werkzeug beenden'], ['↑ / ↓ im Maßfeld', 'Schritt (mit Umschalt × 10)'], ['Enter in der Eingabezeile', 'Senden (Umschalt+Enter: neue Zeile)'], ['Strg+V', 'Bild einfügen'], ['?', 'Diese Übersicht'],
+];
+function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+  return (
+    <Shell open onClose={onClose} title="Tastenkürzel" testid="shortcuts">
+      <dl className="keys">{KEYS.map(([k, l]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{l}</dd></div>)}</dl>
+    </Shell>
+  );
+}
+
+const SOURCE: Record<string, string> = { einstellung: 'eigene Einstellung', umgebung: 'Umgebungsvariable CLAUDE_CLI', path: 'Systempfad (PATH)', 'desktop-app': 'Claude-Desktop-App' };
+const DEF_TOL = { fit: 0.2, loose: 0.4, screw: 0.3, nozzle: 0.4 };
+type TolKey = keyof typeof DEF_TOL;
+
+function SettingsDialog({ onClose }: { onClose: () => void }) {
+  const [s, setS] = useState<AppSettings>({});
+  const [tol, setTol] = useState<Record<TolKey, string>>({ fit: '', loose: '', screw: '', nozzle: '' });
+  const [useTol, setUseTol] = useState(false);
+  const [status, setStatus] = useState<CliStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [slicerMsg, setSlicerMsg] = useState<string | null>(null);
+  const load = async () => {
+    const [cfg, st] = await Promise.all([getSettings(), fetch('/api/status').then((r) => r.json()).catch(() => null)]);
+    setS(cfg.settings); setStatus(st);
+    const t = cfg.settings.tolerances ?? DEF_TOL;
+    setUseTol(!!cfg.settings.tolerances);
+    setTol({ fit: fmt(t.fit, 2), loose: fmt(t.loose, 2), screw: fmt(t.screw, 2), nozzle: fmt(t.nozzle, 2) });
+  };
+  useEffect(() => { void load(); }, []);
+  const tolValues = Object.fromEntries(Object.entries(tol).map(([k, v]) => [k, parseGermanNumber(v)])) as Record<TolKey, number>;
+  const tolOk = Object.values(tolValues).every((v) => Number.isFinite(v) && v >= 0 && v < 10);
+  const save = async (patch: AppSettings = {}) => {
+    setBusy(true);
+    try { await A.saveSettings({ ...s, tolerances: useTol && tolOk ? tolValues : null, ...patch }); await load(); } finally { setBusy(false); }
+  };
+  const field = (k: TolKey, label: string) => (
+    <label className="tolf"><span>{label}</span><span className="num"><input value={tol[k]} disabled={!useTol} onChange={(e) => setTol({ ...tol, [k]: e.target.value })} inputMode="decimal" /><span className="unit">mm</span></span></label>
+  );
+  const ok = !!status?.version && status.loggedIn !== false;
+  const cancel = () => { A.applyTheme(); onClose(); };
+  return (
+    <Shell open onClose={cancel} title="Einstellungen" testid="settings-dialog">
+      <div className="dlg-body">
+        <h3>Darstellung</h3>
+        <div className="seg" role="radiogroup" aria-label="Farbschema">
+          {([[null, 'Wie System'], ['hell', 'Hell'], ['dunkel', 'Dunkel']] as const).map(([v, l]) => (
+            <button key={l} type="button" role="radio" aria-checked={(s.theme ?? null) === v} className={(s.theme ?? null) === v ? 'on' : ''} onClick={() => { setS({ ...s, theme: v }); A.applyTheme({ ...s, theme: v }); }}>{l}</button>
+          ))}
+        </div>
+
+        <h3>Claude</h3>
+        {status === null ? <p className="hint">Lokaler Dienst nicht erreichbar.</p> : (
+          <div className={`callout ${ok ? 'ok' : 'warn'}`}>
+            <Icon name={ok ? 'check' : 'warn'} size={14} />
+            <div>
+              <b>{status.version ? (status.loggedIn === false ? 'Gefunden, aber nicht angemeldet' : 'Bereit') : 'Claude-CLI nicht gefunden oder nicht startbar'}</b>
+              {status.loggedIn === false && <div>Einmal im Terminal starten und <code>/login</code> ausführen.</div>}
+              <details><summary>Details</summary><div className="mono">{status.cli}</div><div>{status.version ?? 'keine Version'} · Quelle: {SOURCE[status.source] ?? status.source}</div></details>
+            </div>
+          </div>
+        )}
+        <label className="lbl" htmlFor="set-cli">Eigener Pfad zur CLI <span className="small">leer = automatisch suchen</span></label>
+        <div className="inrow">
+          <input id="set-cli" className="txt mono" value={s.cliPath ?? ''} onChange={(e) => setS({ ...s, cliPath: e.target.value })} placeholder="z. B. C:\Users\…\claude.exe" />
+          {isDesktop && <button type="button" className="btn" onClick={async () => { const p = await desktop!.pickFile({ filters: [{ name: 'Programm', extensions: ['exe', 'cmd', 'bat'] }] }); if (p) setS({ ...s, cliPath: p }); }}>Durchsuchen</button>}
+          <button type="button" className="btn" onClick={() => void save({ cliPath: null })} disabled={busy}>Automatisch</button>
+        </div>
+        <label className="lbl" htmlFor="set-model">Modell <span className="small">optional, z. B. „opus“ oder „sonnet“</span></label>
+        <input id="set-model" className="txt" value={s.model ?? ''} onChange={(e) => setS({ ...s, model: e.target.value })} />
+
+        <h3>Toleranzen</h3>
+        <label className="check-row"><input type="checkbox" checked={useTol} onChange={(e) => setUseTol(e.target.checked)} />Claude nutzt diese Werte, wenn ich kein Spiel angebe</label>
+        <div className="tolgrid">{field('fit', 'Passung pro Seite')}{field('loose', 'Lose Passung pro Seite')}{field('screw', 'Zugabe Schraubenloch')}{field('nozzle', 'Düsendurchmesser')}</div>
+        {useTol && !tolOk && <p className="hint err" role="alert">Bitte Zahlen zwischen 0 und 10 eingeben.</p>}
+        <p className="hint">Die Düse bestimmt auch die Warnschwelle für dünne Wände (2 × Düse).</p>
+
+        {isDesktop && (
+          <>
+            <h3>Slicer</h3>
+            <label className="lbl" htmlFor="set-slicer">Programm für „An Slicer“ <span className="small">leer = Standardprogramm für .3mf</span></label>
+            <div className="inrow">
+              <input id="set-slicer" className="txt mono" value={s.slicerPath ?? ''} onChange={(e) => setS({ ...s, slicerPath: e.target.value })} placeholder="z. B. C:\Program Files\Bambu Studio\bambu-studio.exe" />
+              <button type="button" className="btn" onClick={async () => { const p = await desktop!.detectSlicer(); if (p) { setS({ ...s, slicerPath: p }); setSlicerMsg(null); } else setSlicerMsg('Kein Slicer gefunden (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura).'); }}>Suchen</button>
+              <button type="button" className="btn" onClick={async () => { const p = await desktop!.pickFile({ filters: [{ name: 'Programm', extensions: ['exe'] }] }); if (p) setS({ ...s, slicerPath: p }); }}>Durchsuchen</button>
+            </div>
+            {slicerMsg && <p className="hint">{slicerMsg}</p>}
+          </>
+        )}
+        <p className="hint">Ohne Claude funktionieren Öffnen, Maße ändern, Einfügen und Export weiterhin.</p>
+      </div>
+      <div className="dlg-f">
+        <button type="button" className="btn" onClick={cancel}>Abbrechen</button>
+        <button type="button" className="btn primary" onClick={async () => { await save(); onClose(); }} disabled={busy || (useTol && !tolOk)}>Speichern</button>
+      </div>
+    </Shell>
+  );
+}
+
+export function NoticeBar() {
+  const n = useApp((s) => s.notice);
+  if (!n) return null;
+  return (
+    <div className={`notice ${n.level}`} role={n.level === 'error' ? 'alert' : 'status'} data-testid="notice">
+      <Icon name={n.level === 'error' ? 'warn' : n.level === 'ok' ? 'check' : 'info'} size={14} />
+      <div className="n-main">
+        <span>{n.text}</span>
+        {!!n.details?.length && <details><summary>Details</summary><ul>{n.details.slice(0, 8).map((d, i) => <li key={i}>{d}</li>)}</ul></details>}
+      </div>
+      {n.action && <button type="button" className="btn small" onClick={() => { n.action!.run(); A.dismissNotice(); }}>{n.action.label}</button>}
+      <IconButton icon="x" size={12} label="Meldung schließen" onClick={A.dismissNotice} side="top" />
+    </div>
+  );
+}

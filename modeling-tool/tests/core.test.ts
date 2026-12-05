@@ -139,7 +139,7 @@ describe('Abnahme U-Halter (lokale Geometrie)', () => {
   it('Projekt speichern und öffnen stellt Geometrie und Parameter wieder her', () => {
     const values = { ...defaultValues(m), spiel: 0.8, laschenAusladung: 14 };
     const before = ok(evaluateModel(m, values));
-    const text = JSON.stringify(makeProject(m, values, ['Prompt']));
+    const text = JSON.stringify(makeProject(m, values));
     const p = parseProject(text);
     if (!p.ok) throw new Error(p.errors.join());
     expect(p.project.values).toEqual(values);
@@ -287,6 +287,32 @@ describe('Drag & Drop von Elementen', async () => {
     expect(vol(r)).toBeLessThan(vol(r0));
     expect(JSON.stringify(res.model.geometry)).toMatch(/"direction":"x"/);
   });
+  it('U-Halter: Bohrung auf dem Boden, dessen Größe von einem abgeleiteten Maß abhängt', () => {
+    const u = tpl.find((t) => t.id === 'u-halter')!.model;
+    const uv = defaultValues(u);
+    const ur = ok(evaluateModel(u, uv));
+    const top = ur.bbox.min[2] + uv[Object.keys(uv).find((k) => /boden/i.test(k))!];
+    const res = placeElement(u, uv, ur.scope, { point: [0.2, 0.3, top], normal: [0, 0, 1], thickness: top - ur.bbox.min[2] }, { kind: 'hole', holeKind: 'durchgang' }, 'M3');
+    if ('error' in res) throw new Error(res.error);
+    expect(JSON.stringify(res.model.parameters)).not.toMatch(/lichteWeite/);
+    const r = ok(evaluateModel(res.model, res.values));
+    expect(r.bodies).toBe(1);
+    expect(vol(r)).toBeLessThan(vol(ur) - 1);
+    // Grenzen wandern mit dem Spiel mit
+    const wide = ok(evaluateModel(res.model, { ...res.values, [Object.keys(uv).find((k) => /spiel/i.test(k))!]: 3 }));
+    expect(wide.bodies).toBe(1);
+  });
+  it('eigener Bohrungsdurchmesser beim Einfügen und danach als Parameter', () => {
+    const res = placeElement(plate, v0, r0.scope, { point: [0, 0, 5], normal: [0, 0, 1], thickness: 5 }, { kind: 'hole', holeKind: 'durchgang', diameter: 4 }, 'M3');
+    if ('error' in res) throw new Error(res.error);
+    const dId = res.newIds.find((i) => i.endsWith('D'))!;
+    expect(res.values[dId]).toBe(4);
+    const a = ok(evaluateModel(res.model, res.values));
+    const b = ok(evaluateModel(res.model, { ...res.values, [dId]: 6 }));
+    near(vol(a) - vol(b), Math.PI * (9 - 4) * 5, 3);
+    const bad = placeElement(plate, v0, r0.scope, { point: [0, 0, 5], normal: [0, 0, 1], thickness: 5 }, { kind: 'hole', holeKind: 'senkkopf', diameter: 7 }, 'M3');
+    expect('error' in bad && bad.error).toMatch(/Bohrungsdurchmesser/);
+  });
   it('schräge Flächen und Flächen ohne Grundkörper werden abgelehnt', () => {
     expect('error' in placeElement(plate, v0, r0.scope, { point: [0, 0, 5], normal: [0, 0.6, 0.8] }, { kind: 'rundloch' })).toBe(true);
     expect('error' in placeElement(plate, v0, r0.scope, { point: [0, 0, 7], normal: [0, 0, 1] }, { kind: 'rundloch' })).toBe(true);
@@ -363,7 +389,7 @@ describe('Import von STL, OBJ und STEP', async () => {
     if ('error' in res2) throw new Error(res2.error);
     const r2 = ok(evaluateModel(res2.model, res2.values, meshes));
     expect(r2.bodies).toBe(1);
-    const proj = makeProject(res2.model, res2.values, [], { assets: { import1: imp.encodeMesh(m) } });
+    const proj = makeProject(res2.model, res2.values, { assets: { import1: imp.encodeMesh(m) } });
     const back = parseProject(JSON.stringify(proj));
     if (!back.ok) throw new Error(back.errors.join());
     const dm = imp.decodeMesh(back.project.assets!.import1);
@@ -471,5 +497,64 @@ describe('3MF-Import', async () => {
     expect(r.skipped).toEqual([]);
     expect(r.warnings.join()).toMatch(/„Aussparung“/);
     expect(r.warnings.join()).toMatch(/Vasenmodus/);
+  });
+});
+
+describe('Verlauf und Projektformat v2', async () => {
+  const h = await import('../src/core/history');
+  const tpl = (await import('../src/templates/templates.json')).default as unknown as { id: string; model: ModelDoc }[];
+  const a = tpl[0].model, b = tpl[1].model;
+  const snap = (m: ModelDoc, v = defaultValues(m)) => ({ model: m, values: v, locked: [] });
+  it('Rückgängig/Wiederholen springt über Markierungen, neue Aktion verwirft Redo', () => {
+    let x = h.emptyHistory();
+    x = h.pushState(x, { kind: 'template', title: 'A', snap: snap(a) });
+    x = h.pushMark(x, { kind: 'note', title: 'Hinweis' });
+    x = h.pushState(x, { kind: 'ai', title: 'B', snap: snap(b) });
+    expect(h.current(x)!.model).toBe(b);
+    x = h.undo(x); expect(h.current(x)!.model).toBe(a);
+    x = h.undo(x); expect(h.current(x)).toBeNull();
+    expect(h.canUndo(x)).toBe(false);
+    x = h.redo(x); x = h.redo(x); expect(h.current(x)!.model).toBe(b);
+    x = h.undo(x);
+    x = h.pushState(x, { kind: 'edit', title: 'C', snap: snap(a, { ...defaultValues(a), x: 1 }) });
+    expect(h.canRedo(x)).toBe(false);
+    expect(x.entries.map((e) => e.title)).toEqual(['A', 'Hinweis', 'C']);
+  });
+  it('schnelle Änderungen am selben Maß werden zusammengefasst, „Zurück zu hier“ verwirft nichts', () => {
+    let x = h.pushState(h.emptyHistory(), { kind: 'template', title: 'A', snap: snap(a) });
+    x = h.pushState(x, { kind: 'edit', title: 'Länge', paramId: 'l', snap: snap(a) }, { coalesceMs: 1500, now: 1000 });
+    x = h.pushState(x, { kind: 'edit', title: 'Länge', paramId: 'l', snap: snap(a) }, { coalesceMs: 1500, now: 1500 });
+    x = h.pushState(x, { kind: 'edit', title: 'Breite', paramId: 'b', snap: snap(a) }, { coalesceMs: 1500, now: 1600 });
+    expect(x.entries.length).toBe(3);
+    const first = x.entries[0].id;
+    x = h.restoreTo(x, first);
+    expect(x.entries.length).toBe(4);
+    expect(x.entries[3].kind).toBe('restore');
+  });
+  it('Projekt v2 speichert den Verlauf, gleiche Modelle nur einmal; v1 bleibt lesbar', () => {
+    let x = h.pushState(h.emptyHistory(), { kind: 'template', title: 'A', snap: snap(a) });
+    for (let i = 0; i < 5; i++) x = h.pushState(x, { kind: 'edit', title: `E${i}`, snap: snap(a, { ...defaultValues(a) }) });
+    x = h.pushMark(x, { kind: 'export', title: 'An Slicer' });
+    const file = makeProject(a, defaultValues(a), { title: 'T', history: x });
+    expect(file.timeline!.models.length).toBe(1);
+    const back = parseProject(JSON.stringify(file));
+    if (!back.ok) throw new Error(back.errors.join());
+    expect(back.project.history!.entries.length).toBe(7);
+    expect(back.project.history!.cursor).toBe(5);
+    expect(back.project.title).toBe('T');
+    const v1 = { format: 'druckteil-projekt', version: 1, savedAt: '', model: a, values: defaultValues(a), chat: [] };
+    const o = parseProject(JSON.stringify(v1));
+    expect(o.ok && o.project.history).toBeNull();
+  });
+});
+
+describe('Neuteil-Erkennung', async () => {
+  const { looksLikeNewPart } = await import('../src/core/intent');
+  const tpl = (await import('../src/templates/templates.json')).default as unknown as { id: string; model: ModelDoc }[];
+  const u = tpl.find((t) => t.id === 'u-halter')!.model;
+  it('erkennt klare neue Teile und lässt Änderungen durch', () => {
+    for (const t of ['Abstandshülse 10 mm hoch, Ø 12 mm, Bohrung M5', 'Erstelle einen Winkel 40 × 40 mm mit zwei Bohrungen. Setze sie mittig.', 'Ich brauche ein Gehäuse für eine Platine', 'Kabelhalter für 3 Kabel']) expect(looksLikeNewPart(t, u), t).toBe(true);
+    for (const t of ['Ersetze die Bohrungen durch Langlöcher', 'Wände 2 mm höher', 'Laschen 4 mm breiter', 'Bohrungen auf 5 mm vergrößern', 'Kabeldurchführung im Boden', 'Wandstärke 4 mm']) expect(looksLikeNewPart(t, u), t).toBe(false);
+    expect(looksLikeNewPart('Abstandshülse 10 mm', null)).toBe(false);
   });
 });

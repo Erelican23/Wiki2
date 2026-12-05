@@ -1,43 +1,60 @@
+import { packHistory, unpackHistory, type History, type StoredHistory } from './history';
 import type { StoredMesh } from './importers';
 import { validateModelDoc, type ModelDoc } from './model';
 
 export const PROJECT_FORMAT = 'druckteil-projekt';
-export const PROJECT_VERSION = 1;
+/** v2: Verlauf mit Zuständen. v1-Dateien werden weiterhin gelesen. */
+export const PROJECT_VERSION = 2;
 
 export interface ProjectFile {
   format: typeof PROJECT_FORMAT;
-  version: typeof PROJECT_VERSION;
+  version: 1 | 2;
   savedAt: string;
   model: ModelDoc;
   values: Record<string, number>;
-  /** Verlauf der Prompts, nur zur Information */
-  history?: string[];
   /** Anzeigename des Projekts */
   title?: string;
   /** Gesperrte Parameter-IDs (Claude darf sie nicht ändern) */
   locked?: string[];
-  /** Assistenten-Verlauf (nur Anzeige) */
-  chat?: unknown[];
   /** Importierte Netze, auf die mesh-Knoten verweisen */
   assets?: Record<string, StoredMesh>;
+  /** v2: Verlauf (gleiche Modelle nur einmal) */
+  timeline?: StoredHistory;
+  /** v1: Prompt-Liste bzw. Assistenten-Verlauf, nur Anzeige (wird beim Öffnen nicht übernommen) */
+  history?: string[];
+  chat?: unknown[];
 }
 
-export function makeProject(model: ModelDoc, values: Record<string, number>, history: string[] = [], extra: Pick<ProjectFile, 'title' | 'locked' | 'chat' | 'assets'> = {}): ProjectFile {
-  return { format: PROJECT_FORMAT, version: PROJECT_VERSION, savedAt: new Date().toISOString(), model, values: { ...values }, history, ...extra };
+export interface OpenedProject { model: ModelDoc; values: Record<string, number>; title?: string; locked: string[]; assets: Record<string, StoredMesh>; history: History | null }
+
+export function makeProject(model: ModelDoc, values: Record<string, number>, extra: { title?: string; locked?: string[]; assets?: Record<string, StoredMesh>; history?: History } = {}): ProjectFile {
+  const { history, ...rest } = extra;
+  return {
+    format: PROJECT_FORMAT, version: PROJECT_VERSION, savedAt: new Date().toISOString(), model, values: { ...values }, ...rest,
+    ...(history && history.entries.length ? { timeline: packHistory(history) } : {}),
+  };
 }
 
-export function parseProject(text: string): { ok: true; project: ProjectFile } | { ok: false; errors: string[] } {
-  let data: unknown;
-  try { data = JSON.parse(text); } catch { return { ok: false, errors: ['Die Datei enthält kein gültiges JSON'] }; }
-  const d = data as Partial<ProjectFile>;
-  if (!d || d.format !== PROJECT_FORMAT) return { ok: false, errors: ['Keine Projektdatei dieses Werkzeugs (format fehlt)'] };
-  if (d.version !== PROJECT_VERSION) return { ok: false, errors: [`Projektversion ${String(d.version)} wird nicht unterstützt`] };
-  const errs = validateModelDoc(d.model, { meshRefs: Object.keys(d.assets ?? {}) });
-  if (errs.length) return { ok: false, errors: errs };
+const fillValues = (m: ModelDoc, v: Record<string, number> | undefined) => {
   const values: Record<string, number> = {};
-  for (const p of d.model!.parameters) {
-    const v = d.values?.[p.id];
-    values[p.id] = typeof v === 'number' && Number.isFinite(v) ? v : p.value;
+  for (const p of m.parameters) { const x = v?.[p.id]; values[p.id] = typeof x === 'number' && Number.isFinite(x) ? x : p.value; }
+  return values;
+};
+
+export function parseProject(text: string): { ok: true; project: OpenedProject } | { ok: false; errors: string[] } {
+  let data: unknown;
+  try { data = JSON.parse(text); } catch { return { ok: false, errors: ['Die Datei enthält kein gültiges JSON.'] }; }
+  const d = data as Partial<ProjectFile>;
+  if (!d || d.format !== PROJECT_FORMAT) return { ok: false, errors: ['Das ist keine Projektdatei des Druckteil-Konstrukteurs.'] };
+  if (d.version !== 1 && d.version !== 2) return { ok: false, errors: [`Projektversion ${String(d.version)} wird nicht unterstützt. Bitte die App aktualisieren.`] };
+  const meshRefs = Object.keys(d.assets ?? {});
+  const errs = validateModelDoc(d.model, { meshRefs });
+  if (errs.length) return { ok: false, errors: errs };
+  const model = d.model!;
+  let history: History | null = null;
+  if (d.version === 2 && d.timeline && Array.isArray(d.timeline.entries) && Array.isArray(d.timeline.models)) {
+    try { history = unpackHistory(d.timeline, (m) => validateModelDoc(m, { meshRefs }).length === 0); } catch { history = null; }
+    if (history && history.entries.length === 0) history = null;
   }
-  return { ok: true, project: { ...(d as ProjectFile), values } };
+  return { ok: true, project: { model, values: fillValues(model, d.values), title: d.title, locked: Array.isArray(d.locked) ? d.locked : [], assets: d.assets ?? {}, history } };
 }

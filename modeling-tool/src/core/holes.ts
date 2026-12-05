@@ -4,7 +4,7 @@
  * Muttern nach ISO 4032, Einschmelzgewinde nach gängigen Herstellerangaben (z. B. M3: Ø 4,0 × 5,7 mm).
  * Taschen für Köpfe und Muttern haben bereits Druckzugabe.
  */
-import type { HoleStandard } from './model';
+import type { HoleKind, HoleStandard } from './model';
 
 export interface HoleSpec { clearance: number; tap: number; csHead: number; cbHead: number; cbDepth: number; nutFlats: number; nutHeight: number; insertD: number; insertL: number }
 
@@ -19,3 +19,14 @@ export const HOLE_TABLE: Record<HoleStandard, HoleSpec> = {
 };
 /** Spiel für Muttertaschen (Schlüsselweite und Höhe) */
 export const NUT_PLAY = 0.3;
+
+/** Normdurchmesser des Schafts einer Bohrungsart (vor einer eigenen Angabe). */
+export function holeDefaultDiameter(std: HoleStandard, kind: HoleKind): number {
+  const s = HOLE_TABLE[std];
+  return kind === 'kernloch' ? s.tap : kind === 'einschmelz' ? s.insertD : s.clearance;
+}
+/** Größter sinnvoller Schaftdurchmesser (kleiner als Kopf bzw. Muttertasche). */
+export function holeMaxDiameter(std: HoleStandard, kind: HoleKind): number | undefined {
+  const s = HOLE_TABLE[std];
+  return kind === 'senkkopf' ? s.csHead - 0.2 : kind === 'zylinderkopf' ? s.cbHead - 0.2 : kind === 'mutter' ? s.nutFlats + NUT_PLAY - 0.2 : undefined;
+}
