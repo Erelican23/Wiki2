@@ -4,14 +4,22 @@
  * - Einheiten nach model@unit (Standard Millimeter)
  * - Bauteile aus <components>, auch in Unterdateien (Production-Erweiterung, wie bei Bambu Studio/OrcaSlicer)
  * - Transformationen von Build-Items und Komponenten
- * - Ignoriert: Modifier-, Negativ- und Stützvolumen (Bambu/Orca model_settings.config, PrusaSlicer Slic3r_PE_model.config)
- *   sowie Objekte mit type ≠ "model"
+ * - Negativvolumen (Minuskörper) werden vom Objekt abgezogen (Bambu/Orca subtype="negative_part",
+ *   PrusaSlicer volume_type="NegativeVolume")
+ * - Ignoriert: Modifier- und Stützvolumen sowie Objekte mit type ≠ "model"
+ * - Hinweis, wenn im Slicer der Vasenmodus aktiv ist (der Hohlraum steckt dann nicht in der Geometrie)
  */
+import jscad from '@jscad/modeling';
+import { meshToGeom, triangulate } from './geometry';
 
 export class ThreeMfError extends Error {}
 
 export interface ThreeMfObject { name: string; triangles: Float32Array; size: [number, number, number] }
-export interface ThreeMfResult { objects: ThreeMfObject[]; skipped: string[] }
+/**
+ * skipped: nicht übernommene Teile (Modifier, Stützvolumen …)
+ * warnings: Hinweise zum Import (abgezogene Negativvolumen, Vasenmodus, fehlgeschlagene Subtraktion)
+ */
+export interface ThreeMfResult { objects: ThreeMfObject[]; skipped: string[]; warnings: string[] }
 
 // ---------- ZIP ----------
 export async function unzip(buf: ArrayBuffer): Promise<Map<string, Uint8Array>> {
@@ -119,13 +127,26 @@ function parseModel(xml: string): ModelFile {
   return { unit, objects, items };
 }
 
-/** Bambu/Orca: Teile mit subtype ≠ normal_part; PrusaSlicer: Dreiecksbereiche von Modifier-Volumen. */
+const SUBTYPE: Record<string, string> = { modifier_part: 'Modifier', support_blocker: 'Stützblocker', support_enforcer: 'Stützerzwinger' };
+const PRUSA_TYPE: Record<string, string> = { ParameterModifier: 'Modifier', ModifierVolume: 'Modifier', SupportBlocker: 'Stützblocker', SupportEnforcer: 'Stützerzwinger' };
+type Range = [number, number];
+
+/**
+ * Bambu/Orca: Teile mit subtype ≠ normal_part (Negativteile werden abgezogen, der Rest übersprungen);
+ * PrusaSlicer: Dreiecksbereiche von Negativ-, Modifier- und Stützvolumen. Dazu der Vasenmodus.
+ */
 function slicerConfig(files: Map<string, Uint8Array>) {
   const dec = new TextDecoder();
   const bambuSkip = new Set<string>(); // "objektId:teilId"
+  const bambuNeg = new Set<string>();
   const names = new Map<string, string>();
-  const prusaSkip = new Map<string, [number, number][]>(); // Objekt-ID → Dreiecksbereiche
+  const prusaSkip = new Map<string, Range[]>(); // Objekt-ID → Dreiecksbereiche
+  const prusaNeg = new Map<string, Range[]>();
+  const negNames = new Map<string, string[]>(); // Objekt-ID → Namen der Negativvolumen
   const skippedNames: string[] = [];
+  let vaseGlobal = false;
+  const vaseObjects = new Map<string, boolean>(); // Objekt-ID → Einstellung pro Objekt
+  const push = <T,>(m: Map<string, T[]>, k: string, v: T) => { (m.get(k) ?? m.set(k, []).get(k)!).push(v); };
   const bambu = files.get('Metadata/model_settings.config');
   if (bambu) {
     const x = dec.decode(bambu);
@@ -133,19 +154,32 @@ function slicerConfig(files: Map<string, Uint8Array>) {
     let o: RegExpExecArray | null;
     while ((o = oRe.exec(x))) {
       const oid = attrs(o[1]).id;
-      const nm = /<metadata\b[^>]*key="name"[^>]*value="([^"]*)"/.exec(o[2].replace(/<part\b[\s\S]*?<\/part>/g, ''));
+      const own = o[2].replace(/<part\b[\s\S]*?<\/part>/g, '');
+      const nm = /<metadata\b[^>]*key="name"[^>]*value="([^"]*)"/.exec(own);
       if (nm) names.set(oid, nm[1]);
+      const sp = /<metadata\b[^>]*key="spiral_mode"[^>]*value="([^"]*)"/.exec(own);
+      if (sp) vaseObjects.set(oid, sp[1] === '1' || sp[1] === 'true');
       const pRe = /<part\b([^>]*)>([\s\S]*?)<\/part>/g;
       let p: RegExpExecArray | null;
       while ((p = pRe.exec(o[2]))) {
         const pa = attrs(p[1]);
-        if (pa.subtype && pa.subtype !== 'normal_part') {
-          bambuSkip.add(`${oid}:${pa.id}`);
-          const pn = /key="name"[^>]*value="([^"]*)"/.exec(p[2]);
-          skippedNames.push(`${pn ? pn[1] : `Teil ${pa.id}`} (${pa.subtype.replace('_part', '').replace('modifier', 'Modifier').replace('negative', 'Negativvolumen').replace('support_blocker', 'Stützblocker').replace('support_enforcer', 'Stützerzwinger')})`);
-        }
+        if (!pa.subtype || pa.subtype === 'normal_part') continue;
+        const pn = /key="name"[^>]*value="([^"]*)"/.exec(p[2]);
+        const label = pn ? pn[1] : `Teil ${pa.id}`;
+        if (pa.subtype === 'negative_part') { bambuNeg.add(`${oid}:${pa.id}`); push(negNames, oid, label); }
+        else { bambuSkip.add(`${oid}:${pa.id}`); skippedNames.push(`${label} (${SUBTYPE[pa.subtype] ?? pa.subtype})`); }
       }
     }
+  }
+  const proj = files.get('Metadata/project_settings.config');
+  if (proj) {
+    const sp = /"spiral_mode"\s*:\s*"?([^",}\s]*)/.exec(dec.decode(proj));
+    if (sp) vaseGlobal = sp[1] === '1' || sp[1] === 'true';
+  }
+  const prusaGlobal = files.get('Metadata/Slic3r_PE.config');
+  if (prusaGlobal) {
+    const sp = /^;\s*spiral_vase\s*=\s*(\S+)/m.exec(dec.decode(prusaGlobal));
+    if (sp) vaseGlobal = sp[1] === '1';
   }
   const prusa = files.get('Metadata/Slic3r_PE_model.config');
   if (prusa) {
@@ -154,20 +188,32 @@ function slicerConfig(files: Map<string, Uint8Array>) {
     let o: RegExpExecArray | null;
     while ((o = oRe.exec(x))) {
       const oid = attrs(o[1]).id;
+      const sp = /<metadata\b[^>]*key="spiral_vase"[^>]*value="([^"]*)"/.exec(o[2].replace(/<volume\b[\s\S]*?<\/volume>/g, ''));
+      if (sp) vaseObjects.set(oid, sp[1] === '1');
       const vRe = /<volume\b([^>]*)>([\s\S]*?)<\/volume>/g;
       let v: RegExpExecArray | null;
       while ((v = vRe.exec(o[2]))) {
         const va = attrs(v[1]);
-        const mod = /key="modifier"[^>]*value="1"/.test(v[2]) || /key="volume_type"[^>]*value="(ModifierVolume|NegativeVolume|SupportBlocker|SupportEnforcer)"/.test(v[2]);
-        if (mod) {
-          (prusaSkip.get(oid) ?? prusaSkip.set(oid, []).get(oid)!).push([+va.firstid, +va.lastid]);
-          const vn = /key="name"[^>]*value="([^"]*)"/.exec(v[2]);
-          skippedNames.push(`${vn ? vn[1] : 'Volumen'} (Modifier)`);
+        const range: Range = [+va.firstid, +va.lastid];
+        const vn = /key="name"[^>]*value="([^"]*)"/.exec(v[2]);
+        const label = vn ? vn[1] : 'Volumen';
+        const type = /key="volume_type"[^>]*value="([^"]*)"/.exec(v[2])?.[1];
+        if (type === 'NegativeVolume') { push(prusaNeg, oid, range); push(negNames, oid, label); }
+        else if ((type && type !== 'ModelPart') || /key="modifier"[^>]*value="1"/.test(v[2])) {
+          push(prusaSkip, oid, range);
+          skippedNames.push(`${label} (${(type && PRUSA_TYPE[type]) ?? 'Modifier'})`);
         }
       }
     }
   }
-  return { bambuSkip, names, prusaSkip, skippedNames };
+  return { bambuSkip, bambuNeg, names, prusaSkip, prusaNeg, negNames, skippedNames, vaseGlobal, vaseObjects };
+}
+
+/** Körper minus Negativvolumen (JSCAD-Boolesche Operation); null, wenn nichts übrig bleibt. */
+export function subtractMeshes(pos: Float32Array, neg: Float32Array): Float32Array | null {
+  const g = jscad.booleans.subtract(meshToGeom(pos), meshToGeom(neg));
+  const t = triangulate(g);
+  return t.length ? t : null;
 }
 
 export async function parse3mf(buf: ArrayBuffer): Promise<ThreeMfResult> {
@@ -191,46 +237,70 @@ export async function parse3mf(buf: ArrayBuffer): Promise<ThreeMfResult> {
   const cfg = slicerConfig(files);
   const scale = root.unit;
   const skipped = [...cfg.skippedNames];
+  const warnings: string[] = [];
 
-  const emit = (path: string, id: string, m: M, out: number[], depth: number, buildObj: string | null) => {
+  /** Schreibt die Dreiecke eines Objekts nach out, Negativvolumen nach neg (Teile darunter erben die Rolle). */
+  const emit = (path: string, id: string, m: M, out: number[], neg: number[], depth: number, buildObj: string | null) => {
     if (depth > 12) throw new ThreeMfError('Die Bauteil-Verschachtelung im 3MF ist zu tief.');
     const o = load(path).objects.get(id);
     if (!o) throw new ThreeMfError(`Objekt ${id} fehlt in „${path}“.`);
     if (o.type !== 'model') { skipped.push(`${o.name ?? `Objekt ${id}`} (${o.type})`); return; }
     if (o.verts && o.tris) {
       const ranges = depth === 0 ? cfg.prusaSkip.get(id) ?? [] : [];
+      const negRanges = depth === 0 ? cfg.prusaNeg.get(id) ?? [] : [];
       const V = o.verts;
       for (let t = 0; t < o.tris.length / 3; t++) {
         if (ranges.some(([a, b]) => t >= a && t <= b)) continue;
+        const dst = negRanges.some(([a, b]) => t >= a && t <= b) ? neg : out;
         for (let k = 0; k < 3; k++) {
           const i = o.tris[t * 3 + k] * 3;
           const x = V[i], y = V[i + 1], z = V[i + 2];
           if (x === undefined) throw new ThreeMfError('Ein Dreieck im 3MF verweist auf einen fehlenden Eckpunkt.');
-          out.push((x * m[0] + y * m[3] + z * m[6] + m[9]) * scale, (x * m[1] + y * m[4] + z * m[7] + m[10]) * scale, (x * m[2] + y * m[5] + z * m[8] + m[11]) * scale);
+          dst.push((x * m[0] + y * m[3] + z * m[6] + m[9]) * scale, (x * m[1] + y * m[4] + z * m[7] + m[10]) * scale, (x * m[2] + y * m[5] + z * m[8] + m[11]) * scale);
         }
       }
     }
     for (const c of o.comps ?? []) {
-      if (depth === 0 && buildObj && cfg.bambuSkip.has(`${buildObj}:${c.objectid}`)) continue;
-      emit(c.path ? c.path.replace(/^\/+/, '') : path, c.objectid, mul(c.m, m), out, depth + 1, null);
+      const key = `${buildObj}:${c.objectid}`;
+      if (depth === 0 && buildObj && cfg.bambuSkip.has(key)) continue;
+      const isNeg = depth === 0 && !!buildObj && cfg.bambuNeg.has(key);
+      emit(c.path ? c.path.replace(/^\/+/, '') : path, c.objectid, mul(c.m, m), isNeg ? neg : out, neg, depth + 1, null);
     }
   };
 
   const items = root.items.length ? root.items : [...root.objects.values()].filter((o) => o.type === 'model' && ![...root.objects.values()].some((p) => p.comps?.some((c) => !c.path && c.objectid === o.id))).map((o) => ({ objectid: o.id, m: IDENT, printable: true }));
   const objects: ThreeMfObject[] = [];
   const seen = new Map<string, number>();
+  const vaseNames: string[] = [];
   for (const it of items) {
     if (!it.printable) continue;
-    const out: number[] = [];
-    emit(rootPath, it.objectid, it.m, out, 0, it.objectid);
+    const out: number[] = [], neg: number[] = [];
+    emit(rootPath, it.objectid, it.m, out, neg, 0, it.objectid);
     if (!out.length) continue;
-    const tris = Float32Array.from(out);
     const base = cfg.names.get(it.objectid) ?? root.objects.get(it.objectid)?.name ?? `Objekt ${it.objectid}`;
     const n = (seen.get(base) ?? 0) + 1; seen.set(base, n);
-    objects.push({ name: n > 1 ? `${base} (${n})` : base, triangles: tris, size: bboxSize(tris) });
+    const name = n > 1 ? `${base} (${n})` : base;
+    let tris: Float32Array = Float32Array.from(out);
+    if (neg.length) {
+      const list = (cfg.negNames.get(it.objectid) ?? []).map((x) => `„${x}“`).join(', ') || 'Negativvolumen';
+      try {
+        const r = subtractMeshes(tris, Float32Array.from(neg));
+        if (!r) { warnings.push(`„${name}“: Die Negativvolumen schneiden das ganze Objekt weg, es wurde übersprungen.`); continue; }
+        tris = r;
+        warnings.push(`„${name}“: Negativvolumen abgezogen (${list}).`);
+      } catch (e) {
+        warnings.push(`„${name}“: Negativvolumen ${list} konnten nicht abgezogen werden (${(e as Error).message}); übernommen wurde nur der Körper.`);
+      }
+    }
+    if (cfg.vaseObjects.get(it.objectid) ?? cfg.vaseGlobal) vaseNames.push(name);
+    objects.push({ name, triangles: tris, size: bboxSize(tris) });
   }
   if (!objects.length) throw new ThreeMfError('Das 3MF enthält keine druckbaren Objekte.');
-  return { objects, skipped };
+  if (vaseNames.length) {
+    const who = vaseNames.length === objects.length ? 'Das Projekt' : `${vaseNames.map((x) => `„${x}“`).join(', ')}`;
+    warnings.push(`${who} ist im Slicer auf Vasenmodus gestellt: gedruckt wird nur eine dünne Außenwand ohne Füllung und Deckel. Dieser Hohlraum ist eine Slicer-Einstellung und steckt nicht in der Form, darum wird das Objekt hier massiv angezeigt. Für den hohlen Druck im Slicer den Vasenmodus wieder einschalten.`);
+  }
+  return { objects, skipped, warnings };
 }
 
 const bboxSize = (t: Float32Array): [number, number, number] => {

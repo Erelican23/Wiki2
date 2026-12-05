@@ -64,7 +64,7 @@ Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
   (Hüllbox, Dreiecke), nicht das Netz. Das Netz wird in der Projektdatei eingebettet. Modelle mit Netz rechnen in einem Web Worker
   mit 30 s Zeitlimit; bei Überschreitung bleibt der letzte gültige Stand stehen.
   3MF: auch komprimierte Projekte aus Bambu Studio, OrcaSlicer und PrusaSlicer; Komponenten (auch in Unterdateien) und
-  Transformationen werden angewandt, Modifier-, Negativ- und Stützvolumen ignoriert, die Einheit beachtet. Bei mehreren
+  Transformationen werden angewandt, Negativvolumen (Minuskörper) abgezogen, Modifier- und Stützvolumen ignoriert, die Einheit beachtet; ist im Slicer der Vasenmodus aktiv, weist der Import darauf hin (der Hohlraum steckt dann nicht in der Form). Bei mehreren
   Objekten wählst du eines oder übernimmst alle zusammen.
 - **Vorlagen:** 8 sofort bearbeitbare Bauteile ohne Wartezeit.
 - **Dateien:** Projekt speichern/öffnen (Strg+S/O, zuletzt geöffnet), automatische Sicherung, Rückgängig/Wiederholen (Strg+Z/Y),

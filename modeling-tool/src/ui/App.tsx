@@ -320,7 +320,7 @@ export function App() {
     else notify(slicer ? `An ${baseName(slicer).replace(/\.exe$/i, '')} übergeben` : 'Mit dem Standardprogramm für 3MF geöffnet');
   };
   const [importing, setImporting] = useState<string | null>(null);
-  const [pick3mf, setPick3mf] = useState<{ file: string; objects: ThreeMfObject[]; skipped: string[] } | null>(null);
+  const [pick3mf, setPick3mf] = useState<{ file: string; objects: ThreeMfObject[]; skipped: string[]; warnings: string[] } | null>(null);
   const importFile = async (f: File) => {
     const fmt = detectFormat(f.name);
     if (!fmt) { notify('Unterstützt werden STL, OBJ, 3MF und STEP (.stp/.step).'); return; }
@@ -332,7 +332,7 @@ export function App() {
       if (fmt === '3mf') {
         const r = await parse3mf(buf);
         if (r.objects.length > 1) { setPick3mf({ file: f.name, ...r }); return; }
-        await finishImport(r.objects[0].triangles, f.name, r.objects[0].name || name, fmt, r.skipped);
+        await finishImport(r.objects[0].triangles, f.name, r.objects[0].name || name, fmt, r.skipped, r.warnings);
         return;
       }
       const tris = fmt === 'stl' ? parseStl(buf) : fmt === 'obj' ? parseObj(new TextDecoder().decode(buf)) : occtToTriangles(await readStep(buf) as Parameters<typeof occtToTriangles>[0]);
@@ -344,11 +344,11 @@ export function App() {
   const choose3mf = async (objs: ThreeMfObject[], label: string) => {
     const p = pick3mf; if (!p) return;
     setPick3mf(null); setImporting(p.file);
-    try { await finishImport(objs.length === 1 ? objs[0].triangles : mergeObjects(objs), p.file, label, '3mf', p.skipped); }
+    try { await finishImport(objs.length === 1 ? objs[0].triangles : mergeObjects(objs), p.file, label, '3mf', p.skipped, p.warnings); }
     catch (e) { setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `„${p.file}“ konnte nicht importiert werden.`, details: [(e as Error).message] }]); }
     finally { setImporting(null); }
   };
-  const finishImport = async (tris: Float32Array, fileLabel: string, name: string, fmt: ImportedMesh['format'], skipped: string[]) => {
+  const finishImport = async (tris: Float32Array, fileLabel: string, name: string, fmt: ImportedMesh['format'], skipped: string[], hints: string[] = []) => {
     {
       const f = { name: fileLabel };
       const mesh = finishMesh(tris, name, fmt);
@@ -363,6 +363,7 @@ export function App() {
         `${fmtN(i.size[0])} × ${fmtN(i.size[1])} × ${fmtN(i.size[2])} mm, ${i.triangles.toLocaleString('de-DE')} Dreiecke.`,
         i.closed ? 'Das Netz ist geschlossen: Bohrungen und Anbauten funktionieren.' : `Achtung: Das Netz ist nicht geschlossen (${i.openEdges} offene, ${i.nonManifoldEdges} mehrfach genutzte Kanten). Anzeige und Export gehen, Bohrungen können fehlschlagen.`,
         ...(i.triangles > SLOW_TRIANGLES ? ['Sehr feines Netz: Bohrungen und Anbauten können einige Sekunden dauern.'] : []),
+        ...hints,
         ...(skipped.length ? [`Nicht übernommen: ${skipped.slice(0, 6).join(', ')}${skipped.length > 6 ? ' …' : ''}.`] : []),
         'Die Form selbst ist fest. Skalieren und Drehen geht rechts; Elemente kannst du per Drag & Drop oder Prompt hinzufügen.',
       ];
