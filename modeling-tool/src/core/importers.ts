@@ -1,5 +1,5 @@
 /**
- * Import fremder Netze (STL binär/ASCII, OBJ, STEP über OpenCascade) als feste Grundkörper.
+ * Import fremder Netze (STL binär/ASCII, OBJ, 3MF, STEP über OpenCascade) als feste Grundkörper.
  * Ergebnis ist immer eine flache Dreiecksliste in mm, mittig auf der Druckplatte (z ≥ 0).
  */
 
@@ -13,7 +13,7 @@ export interface MeshInfo {
   /** geschlossen und mannigfaltig: Bohrungen/Booleans zuverlässig */
   closed: boolean;
 }
-export interface ImportedMesh { name: string; format: 'stl' | 'obj' | 'step'; triangles: Float32Array; info: MeshInfo }
+export interface ImportedMesh { name: string; format: 'stl' | 'obj' | 'step' | '3mf'; triangles: Float32Array; info: MeshInfo }
 
 export const MAX_TRIANGLES = 250_000;
 export const SLOW_TRIANGLES = 60_000;
@@ -86,20 +86,65 @@ export function finishMesh(tris: Float32Array, name: string, format: ImportedMes
   const key = (i: number) => `${Math.round(out[i] / q)},${Math.round(out[i + 1] / q)},${Math.round(out[i + 2] / q)}`;
   const ids = new Map<string, number>();
   const vid = (i: number) => { const k = key(i); let v = ids.get(k); if (v === undefined) { v = ids.size; ids.set(k, v); } return v; };
-  const edges = new Map<string, number>();
+  const edges = new Map<string, { n: number; u: number; w: number; i: number }>();
+  const pos: number[] = [];
   for (let t = 0; t < count; t++) {
-    const a = vid(t * 9), b = vid(t * 9 + 3), c = vid(t * 9 + 6);
+    const ia = t * 9, ib = t * 9 + 3, ic = t * 9 + 6;
+    const a = vid(ia), b = vid(ib), c = vid(ic);
+    for (const [v, i] of [[a, ia], [b, ib], [c, ic]]) if (pos[v * 3] === undefined) { pos[v * 3] = out[i]; pos[v * 3 + 1] = out[i + 1]; pos[v * 3 + 2] = out[i + 2]; }
     if (a === b || b === c || a === c) continue;
-    for (const [u, w] of [[a, b], [b, c], [c, a]]) { const k = u < w ? `${u}_${w}` : `${w}_${u}`; edges.set(k, (edges.get(k) ?? 0) + 1); }
+    for (const [u, w] of [[a, b], [b, c], [c, a]]) {
+      const k = u < w ? `${u}_${w}` : `${w}_${u}`;
+      const e = edges.get(k);
+      if (e) e.n++; else edges.set(k, { n: 1, u, w, i: 0 });
+    }
   }
-  let open = 0, nonMan = 0;
-  for (const c of edges.values()) { if (c === 1) open++; else if (c > 2) nonMan++; }
+  let nonMan = 0;
+  const openEdges: { u: number; w: number }[] = [];
+  for (const e of edges.values()) { if (e.n === 1) openEdges.push(e); else if (e.n > 2) nonMan++; }
+  const open = realOpenEdges(openEdges, pos, Math.max(...size));
   return { name, format, triangles: out, info: { triangles: count, size, openEdges: open, nonManifoldEdges: nonMan, closed: open === 0 && nonMan === 0 } };
+}
+
+/**
+ * Offene Kanten, die wirklich Löcher sind. Boolesche Operationen (auch die eigenen) erzeugen T-Stöße:
+ * eine lange Kante auf der einen Seite, mehrere kurze, kollineare auf der anderen. Das Netz ist trotzdem dicht.
+ * Pro Gerade wird die gerichtete Überdeckung aufsummiert; nur Abschnitte mit Rest ≠ 0 zählen als offen.
+ */
+function realOpenEdges(edges: { u: number; w: number }[], pos: number[], scale: number): number {
+  if (!edges.length) return 0;
+  const eps = scale * 1e-5;
+  const lines = new Map<string, { a: number; b: number; s: number }[]>();
+  for (const { u, w } of edges) {
+    const p = [pos[u * 3], pos[u * 3 + 1], pos[u * 3 + 2]], q = [pos[w * 3], pos[w * 3 + 1], pos[w * 3 + 2]];
+    let d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    const len = Math.hypot(d[0], d[1], d[2]);
+    if (len < eps) continue;
+    d = d.map((x) => x / len);
+    const k = Math.abs(d[0]) > 1e-9 ? 0 : Math.abs(d[1]) > 1e-9 ? 1 : 2;
+    const sign = d[k] > 0 ? 1 : -1;
+    d = d.map((x) => x * sign);
+    const tp = p[0] * d[0] + p[1] * d[1] + p[2] * d[2], tq = q[0] * d[0] + q[1] * d[1] + q[2] * d[2];
+    const foot = [p[0] - tp * d[0], p[1] - tp * d[1], p[2] - tp * d[2]];
+    const r = (x: number, st: number) => Math.round(x / st);
+    const key = `${d.map((x) => r(x, 1e-4)).join(',')}|${foot.map((x) => r(x, eps * 10)).join(',')}`;
+    (lines.get(key) ?? lines.set(key, []).get(key)!).push({ a: Math.min(tp, tq), b: Math.max(tp, tq), s: tq > tp ? 1 : -1 });
+  }
+  let open = 0;
+  for (const segs of lines.values()) {
+    const ev: [number, number][] = [];
+    for (const g of segs) ev.push([g.a, g.s], [g.b, -g.s]);
+    ev.sort((x, y) => x[0] - y[0]);
+    let net = 0, last = ev[0][0], bad = false;
+    for (const [t, ds] of ev) { if (net !== 0 && t - last > eps) bad = true; net += ds; last = t; }
+    if (bad) open += segs.length;
+  }
+  return open;
 }
 
 export function detectFormat(fileName: string): ImportedMesh['format'] | null {
   const e = fileName.toLowerCase().split('.').pop();
-  return e === 'stl' ? 'stl' : e === 'obj' ? 'obj' : e === 'step' || e === 'stp' ? 'step' : null;
+  return e === 'stl' ? 'stl' : e === 'obj' ? 'obj' : e === 'step' || e === 'stp' ? 'step' : e === '3mf' ? '3mf' : null;
 }
 
 // ---------- Ablage in Projektdateien ----------

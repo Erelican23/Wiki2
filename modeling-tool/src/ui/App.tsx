@@ -7,6 +7,7 @@ import { makeProject, parseProject } from '../core/project';
 import { trianglesToStl } from '../core/stl';
 import { trianglesTo3mf } from '../core/threemf';
 import { Gallery, type Template } from './Gallery';
+import { mergeObjects, parse3mf, type ThreeMfObject } from '../core/threemfImport';
 import { compute as computeGeo, readStep, usesMesh, type Computed } from './geomClient';
 import { SLOW_TRIANGLES, decodeMesh, detectFormat, encodeMesh, finishMesh, importModel, occtToTriangles, parseObj, parseStl, type ImportedMesh, type StoredMesh } from '../core/importers';
 import { ApiError, backendStatus, generateModel, getSettings, loadAutosave, putSettings, storeAutosave, type AppSettings } from './api';
@@ -319,15 +320,37 @@ export function App() {
     else notify(slicer ? `An ${baseName(slicer).replace(/\.exe$/i, '')} übergeben` : 'Mit dem Standardprogramm für 3MF geöffnet');
   };
   const [importing, setImporting] = useState<string | null>(null);
+  const [pick3mf, setPick3mf] = useState<{ file: string; objects: ThreeMfObject[]; skipped: string[] } | null>(null);
   const importFile = async (f: File) => {
     const fmt = detectFormat(f.name);
-    if (!fmt) { notify('Unterstützt werden STL, OBJ und STEP (.stp/.step).'); return; }
+    if (!fmt) { notify('Unterstützt werden STL, OBJ, 3MF und STEP (.stp/.step).'); return; }
     if (f.size > 150 * 1024 * 1024) { notify('Die Datei ist größer als 150 MB.'); return; }
     setImporting(f.name);
     try {
       const buf = await f.arrayBuffer();
-      const tris = fmt === 'stl' ? parseStl(buf) : fmt === 'obj' ? parseObj(new TextDecoder().decode(buf)) : occtToTriangles(await readStep(buf) as Parameters<typeof occtToTriangles>[0]);
       const name = f.name.replace(/\.[^.]+$/, '');
+      if (fmt === '3mf') {
+        const r = await parse3mf(buf);
+        if (r.objects.length > 1) { setPick3mf({ file: f.name, ...r }); return; }
+        await finishImport(r.objects[0].triangles, f.name, r.objects[0].name || name, fmt, r.skipped);
+        return;
+      }
+      const tris = fmt === 'stl' ? parseStl(buf) : fmt === 'obj' ? parseObj(new TextDecoder().decode(buf)) : occtToTriangles(await readStep(buf) as Parameters<typeof occtToTriangles>[0]);
+      await finishImport(tris, f.name, name, fmt, []);
+    } catch (e) {
+      setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `„${f.name}“ konnte nicht importiert werden.`, details: [(e as Error).message] }]);
+    } finally { setImporting(null); }
+  };
+  const choose3mf = async (objs: ThreeMfObject[], label: string) => {
+    const p = pick3mf; if (!p) return;
+    setPick3mf(null); setImporting(p.file);
+    try { await finishImport(objs.length === 1 ? objs[0].triangles : mergeObjects(objs), p.file, label, '3mf', p.skipped); }
+    catch (e) { setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `„${p.file}“ konnte nicht importiert werden.`, details: [(e as Error).message] }]); }
+    finally { setImporting(null); }
+  };
+  const finishImport = async (tris: Float32Array, fileLabel: string, name: string, fmt: ImportedMesh['format'], skipped: string[]) => {
+    {
+      const f = { name: fileLabel };
       const mesh = finishMesh(tris, name, fmt);
       const doc = importModel(mesh);
       const before = snap();
@@ -340,15 +363,14 @@ export function App() {
         `${fmtN(i.size[0])} × ${fmtN(i.size[1])} × ${fmtN(i.size[2])} mm, ${i.triangles.toLocaleString('de-DE')} Dreiecke.`,
         i.closed ? 'Das Netz ist geschlossen: Bohrungen und Anbauten funktionieren.' : `Achtung: Das Netz ist nicht geschlossen (${i.openEdges} offene, ${i.nonManifoldEdges} mehrfach genutzte Kanten). Anzeige und Export gehen, Bohrungen können fehlschlagen.`,
         ...(i.triangles > SLOW_TRIANGLES ? ['Sehr feines Netz: Bohrungen und Anbauten können einige Sekunden dauern.'] : []),
+        ...(skipped.length ? [`Nicht übernommen: ${skipped.slice(0, 6).join(', ')}${skipped.length > 6 ? ' …' : ''}.`] : []),
         'Die Form selbst ist fest. Skalieren und Drehen geht rechts; Elemente kannst du per Drag & Drop oder Prompt hinzufügen.',
       ];
       setChat([{ id: nid(), role: 'assistant', kind: 'info', text: `„${f.name}“ importiert. ${notes.join(' ')}` }]);
-    } catch (e) {
-      setChat((c) => [...c, { id: nid(), role: 'assistant', kind: 'error', title: `„${f.name}“ konnte nicht importiert werden.`, details: [(e as Error).message] }]);
-    } finally { setImporting(null); }
+    }
   };
   const pickImport = () => {
-    const input = document.createElement('input'); input.type = 'file'; input.accept = '.stl,.obj,.stp,.step';
+    const input = document.createElement('input'); input.type = 'file'; input.accept = '.stl,.obj,.3mf,.stp,.step';
     input.onchange = () => { const f = input.files?.[0]; if (f) void importFile(f); };
     input.click();
   };
@@ -479,6 +501,22 @@ export function App() {
 
   return (
     <div className="shell">
+      {pick3mf && (
+        <div className="modal-bg" onMouseDown={(e) => { if (e.target === e.currentTarget) setPick3mf(null); }}>
+          <div className="modal" role="dialog" aria-label="Objekt wählen" data-testid="pick3mf">
+            <div className="modal-head"><h2>Objekt aus „{pick3mf.file}“</h2><button className="btn ghost icon" onClick={() => setPick3mf(null)} aria-label="Schließen"><Icon name="x" /></button></div>
+            <p className="hint">Die Datei enthält {pick3mf.objects.length} Objekte. Wähle eines aus oder übernimm alle zusammen mit ihrer Lage aus dem Slicer als einen Grundkörper.</p>
+            <div className="pick-list">
+              {pick3mf.objects.map((o, i) => (
+                <button key={i} className="pick-row" onClick={() => choose3mf([o], o.name)}>
+                  <b>{o.name}</b><span>{fmtN(o.size[0])} × {fmtN(o.size[1])} × {fmtN(o.size[2])} mm · {(o.triangles.length / 9).toLocaleString('de-DE')} Dreiecke</span>
+                </button>
+              ))}
+            </div>
+            <div className="row-end"><button className="btn primary" onClick={() => choose3mf(pick3mf.objects, pick3mf.file.replace(/\.[^.]+$/, ''))}>Alle zusammen übernehmen</button></div>
+          </div>
+        </div>
+      )}
       {showGallery && <Gallery onPick={pickTemplate} onClose={() => setShowGallery(false)} />}
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} onSaved={() => { refreshCli(); getSettings().then((s) => setSettings(s.settings)); }} />}
       <header className="top">
@@ -507,7 +545,7 @@ export function App() {
             </div>
           )}
         </div>
-        <button className="btn ghost" title="STL, OBJ oder STEP importieren (auch per Ziehen ins Fenster)" onClick={pickImport} data-testid="import"><Icon name="down" />Importieren</button>
+        <button className="btn ghost" title="STL, OBJ, 3MF oder STEP importieren (auch per Ziehen ins Fenster)" onClick={pickImport} data-testid="import"><Icon name="down" />Importieren</button>
         <button className="btn ghost" title="Speichern (Strg+S), Speichern unter (Strg+Umschalt+S)" onClick={() => save()} disabled={!shown}><Icon name="save" />Speichern</button>
         <div className="dropdown">
           <button className="btn primary" title="STL exportieren (Strg+E)" onClick={exportStl} disabled={!shown}><Icon name="down" />STL exportieren</button>

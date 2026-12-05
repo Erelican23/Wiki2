@@ -288,11 +288,41 @@ if (logDir) {
   const dimsSaved = await dims();
   await page.getByRole('button', { name: 'Neu', exact: true }).click();
   const fcO = page.waitForEvent('filechooser');
-  await page.keyboard.press('Control+o');
+  await page.getByRole('button', { name: 'Öffnen', exact: true }).click();
   await (await fcO).setFiles(pp);
   await page.getByTestId('computing').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(800);
   check('Projekt mit eingebettetem Netz speichern und öffnen', !!pj.assets?.import1?.data && (await dims()) === dimsSaved, await dims());
+  // 3MF: eigener Export (ein Objekt) und Projekt mit zwei Objekten (Auswahl)
+  const fc3 = page.waitForEvent('filechooser');
+  await page.getByTestId('import').click();
+  await (await fc3).setFiles(join(out, 'export.3mf'));
+  await page.getByTestId('computing').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  check('3MF-Import (eigener Export) mit gleichen Außenmaßen, Netz als geschlossen erkannt', (await dims()).includes('81,6 × 70 × 23 mm') && /geschlossen: Bohrungen/.test(await page.locator('.msg-info').last().innerText()), await dims());
+  const cubeXml = (s) => `<mesh><vertices>${[[0,0,0],[s,0,0],[s,s,0],[0,s,0],[0,0,s],[s,0,s],[s,s,s],[0,s,s]].map(([x,y,z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('')}</vertices><triangles>${[[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]].map(([a,b,c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join('')}</triangles></mesh>`;
+  const model = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" name="Würfel klein" type="model">${cubeXml(10)}</object><object id="2" name="Würfel groß" type="model">${cubeXml(25)}</object></resources><build><item objectid="1"/><item objectid="2" transform="1 0 0 0 1 0 0 0 1 40 0 0"/></build></model>`;
+  const files = [['3D/3dmodel.model', Buffer.from(model)]];
+  const zparts = [], zcent = []; let zoff = 0;
+  for (const [n, d] of files) { const nb = Buffer.from(n); const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt32LE(d.length, 18); h.writeUInt32LE(d.length, 22); h.writeUInt16LE(nb.length, 26); zparts.push(h, nb, d); const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt32LE(d.length, 20); c.writeUInt32LE(d.length, 24); c.writeUInt16LE(nb.length, 28); c.writeUInt32LE(zoff, 42); zcent.push(c, nb); zoff += 30 + nb.length + d.length; }
+  const zcd = Buffer.concat(zcent); const zend = Buffer.alloc(22); zend.writeUInt32LE(0x06054b50, 0); zend.writeUInt16LE(files.length, 8); zend.writeUInt16LE(files.length, 10); zend.writeUInt32LE(zcd.length, 12); zend.writeUInt32LE(zoff, 16);
+  const multiPath = join(out, 'zwei-objekte.3mf'); writeFileSync(multiPath, Buffer.concat([...zparts, zcd, zend]));
+  const fc4 = page.waitForEvent('filechooser');
+  await page.getByTestId('import').click();
+  await (await fc4).setFiles(multiPath);
+  await page.getByTestId('pick3mf').waitFor({ timeout: 10000 });
+  await page.screenshot({ path: join(out, '12c-3mf-auswahl.png') });
+  await page.getByTestId('pick3mf').getByRole('button', { name: /Würfel groß/ }).click();
+  await page.getByTestId('computing').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  check('3MF mit zwei Objekten: Auswahl, einzelnes Objekt 25 × 25 × 25 mm', (await dims()).includes('25 × 25 × 25 mm'), await dims());
+  const fc5 = page.waitForEvent('filechooser');
+  await page.getByTestId('import').click();
+  await (await fc5).setFiles(multiPath);
+  await page.getByTestId('pick3mf').getByRole('button', { name: 'Alle zusammen übernehmen' }).click();
+  await page.getByTestId('computing').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  check('3MF: alle zusammen (65 × 25 × 25 mm)', (await dims()).includes('65 × 25 × 25 mm'), await dims());
   // STEP
   const stepSrc = join(process.cwd(), 'node_modules/occt-import-js/test/testfiles/cube-10x10mm/Cube 10x10.stp');
   const fcT = page.waitForEvent('filechooser');

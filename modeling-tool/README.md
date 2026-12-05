@@ -58,11 +58,14 @@ Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
   (M2–M8), rundes Loch, Langloch, Rechtecktasche, Zapfen per **Drag & Drop** (oder Klick + Klick) auf eine ebene, achsparallele
   Fläche. Die Fläche wird einem Quader bzw. einer Zylinder-Stirnseite im Modell zugeordnet; die Position wird als Abstand zur
   Flächenmitte als Formel gespeichert und wandert bei Maßänderungen mit. Elemente lassen sich rechts wieder entfernen (×).
-- **Import:** STL (binär/ASCII), OBJ und STEP (über OpenCascade/occt-import-js, WASM, offline). Das Netz wird mittig auf die
+- **Import:** STL (binär/ASCII), OBJ, 3MF und STEP (über OpenCascade/occt-import-js, WASM, offline). Das Netz wird mittig auf die
   Druckplatte gestellt, auf Geschlossenheit geprüft und als fester Grundkörper (`mesh`-Knoten) mit Skalierung und Drehung als
   Parameter übernommen. Bohrungen/Anbauten per Drag & Drop (feste Koordinaten) oder per Prompt; Claude bekommt nur die Kenndaten
   (Hüllbox, Dreiecke), nicht das Netz. Das Netz wird in der Projektdatei eingebettet. Modelle mit Netz rechnen in einem Web Worker
   mit 30 s Zeitlimit; bei Überschreitung bleibt der letzte gültige Stand stehen.
+  3MF: auch komprimierte Projekte aus Bambu Studio, OrcaSlicer und PrusaSlicer; Komponenten (auch in Unterdateien) und
+  Transformationen werden angewandt, Modifier-, Negativ- und Stützvolumen ignoriert, die Einheit beachtet. Bei mehreren
+  Objekten wählst du eines oder übernimmst alle zusammen.
 - **Vorlagen:** 8 sofort bearbeitbare Bauteile ohne Wartezeit.
 - **Dateien:** Projekt speichern/öffnen (Strg+S/O, zuletzt geöffnet), automatische Sicherung, Rückgängig/Wiederholen (Strg+Z/Y),
   Export **STL** und **3MF** (mm), **Im Slicer öffnen** (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura werden gefunden).

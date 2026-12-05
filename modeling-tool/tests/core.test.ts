@@ -335,6 +335,12 @@ describe('Import von STL, OBJ und STEP', async () => {
     expect(open.info.openEdges).toBeGreaterThan(0);
     expect(() => imp.parseStl(new TextEncoder().encode('hallo').buffer as ArrayBuffer)).toThrow(imp.ImportError);
   });
+  it('T-Stöße aus Booleschen Operationen gelten nicht als Loch', () => {
+    const m = load('u-halter-langloch');
+    const t = triangulate(ok(evaluateModel(m, defaultValues(m))).geom);
+    expect(imp.finishMesh(t, 'u', 'stl').info.closed).toBe(true);
+    expect(imp.finishMesh(t.slice(0, t.length - 9), 'u', 'stl').info.closed).toBe(false);
+  });
   it('OBJ mit Vierecken', () => {
     const obj = 'v 0 0 0\nv 10 0 0\nv 10 10 0\nv 0 10 0\nv 0 0 10\nv 10 0 10\nv 10 10 10\nv 0 10 10\nf 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n';
     const m = imp.finishMesh(imp.parseObj(obj), 'w', 'obj');
@@ -363,5 +369,58 @@ describe('Import von STL, OBJ und STEP', async () => {
     const dm = imp.decodeMesh(back.project.assets!.import1);
     expect(Array.from(dm.triangles.slice(0, 9))).toEqual(Array.from(m.triangles.slice(0, 9)));
     expect(parseProject(JSON.stringify({ ...proj, assets: {} })).ok).toBe(false);
+  });
+});
+
+describe('3MF-Import', async () => {
+  const { parse3mf, mergeObjects } = await import('../src/core/threemfImport');
+  const { trianglesTo3mf, crc32 } = await import('../src/core/threemf');
+  const zlib = await import('node:zlib');
+  const enc = new TextEncoder();
+  /** ZIP mit Deflate wie bei Bambu/Prusa */
+  const zipDeflate = (files: { name: string; text: string }[]) => {
+    const parts: Buffer[] = [], central: Buffer[] = []; let off = 0;
+    for (const f of files) {
+      const raw = Buffer.from(enc.encode(f.text)); const comp = zlib.deflateRawSync(raw); const name = Buffer.from(f.name);
+      const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(8, 8); h.writeUInt32LE(crc32(raw), 14); h.writeUInt32LE(comp.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(name.length, 26);
+      parts.push(h, name, comp);
+      const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(8, 10); c.writeUInt32LE(crc32(raw), 16); c.writeUInt32LE(comp.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(off, 42);
+      central.push(c, name); off += 30 + name.length + comp.length;
+    }
+    const cd = Buffer.concat(central); const e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+    const b = Buffer.concat([...parts, cd, e]); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+  };
+  const cube = (s: number) => `<mesh><vertices>${[[0,0,0],[s,0,0],[s,s,0],[0,s,0],[0,0,s],[s,0,s],[s,s,s],[0,s,s]].map(([x,y,z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('')}</vertices><triangles>${[[0,2,1],[0,3,2],[4,5,6],[4,6,7],[0,1,5],[0,5,4],[1,2,6],[1,6,5],[2,3,7],[2,7,6],[3,0,4],[3,4,7]].map(([a,b,c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join('')}</triangles></mesh>`;
+  const rels = '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>';
+
+  it('eigener 3MF-Export lässt sich wieder einlesen (gespeichert, ohne Kompression)', async () => {
+    const tris = triangulate((evaluateModel({ format: 'druckteil-modell', version: 1, name: 'W', parameters: [], geometry: { type: 'box', size: [12, 8, 4] } } as unknown as ModelDoc, {}) as EvalSuccess).geom);
+    const b = trianglesTo3mf(tris, 'Quader');
+    const r = await parse3mf(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
+    expect(r.objects).toHaveLength(1);
+    expect(r.objects[0].size.map((x) => Math.round(x * 1000) / 1000)).toEqual([12, 8, 4]);
+  });
+  it('Bambu-Projekt: Komponenten in Unterdatei, Transformationen, Modifier ignoriert, zwei Objekte, Einheit cm', async () => {
+    const main = `<?xml version="1.0" encoding="UTF-8"?><model unit="centimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"><resources>
+      <object id="2" type="model"><components><component p:path="/3D/Objects/object_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/><component p:path="/3D/Objects/object_1.model" objectid="5" transform="1 0 0 0 1 0 0 0 1 0.5 0 0"/></components></object>
+      <object id="4" type="model"><components><component p:path="/3D/Objects/object_1.model" objectid="3" transform="2 0 0 0 1 0 0 0 1 0 0 0"/></components></object>
+      </resources><build><item objectid="2" transform="1 0 0 0 1 0 0 0 1 10 10 0" printable="1"/><item objectid="4" transform="0 1 0 -1 0 0 0 0 1 20 10 0" printable="1"/></build></model>`;
+    const sub = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model">${cube(1)}</object><object id="5" type="model">${cube(3)}</object><object id="3" type="model">${cube(1)}</object></resources><build/></model>`;
+    const cfg = `<?xml version="1.0"?><config><object id="2"><metadata key="name" value="Halter"/><part id="1" subtype="normal_part"><metadata key="name" value="Körper"/></part><part id="5" subtype="modifier_part"><metadata key="name" value="Infill-Modifier"/></part></object><object id="4"><metadata key="name" value="Leiste"/><part id="3" subtype="normal_part"/></object></config>`;
+    const r = await parse3mf(zipDeflate([{ name: '_rels/.rels', text: rels }, { name: '3D/3dmodel.model', text: main }, { name: '3D/Objects/object_1.model', text: sub }, { name: 'Metadata/model_settings.config', text: cfg }]));
+    expect(r.objects.map((o) => o.name)).toEqual(['Halter', 'Leiste']);
+    expect(r.objects[0].size.map((x) => Math.round(x * 1000) / 1000)).toEqual([10, 10, 10]); // 1 cm, Modifier (3 cm) weg
+    expect(r.objects[1].size.map((x) => Math.round(x * 1000) / 1000)).toEqual([10, 20, 10]); // in X gestreckt, dann gedreht
+    expect(r.skipped.join()).toMatch(/Infill-Modifier \(Modifier\)/);
+    expect(mergeObjects(r.objects).length).toBe((12 + 12) * 9);
+  });
+  it('PrusaSlicer: Modifier-Volumen als Dreiecksbereich, Stützobjekte (type=support) übersprungen', async () => {
+    const two = cube(10).replace('</vertices>', [[0,0,20],[1,0,20],[0,1,20]].map(([x,y,z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('') + '</vertices>').replace('</triangles>', '<triangle v1="8" v2="9" v3="10"/></triangles>');
+    const main = `<?xml version="1.0"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model">${two}</object><object id="2" type="support">${cube(5)}</object></resources><build><item objectid="1"/><item objectid="2"/></build></model>`;
+    const cfg = `<?xml version="1.0"?><config><object id="1" instances_count="1"><volume firstid="0" lastid="11"><metadata type="volume" key="name" value="Teil"/></volume><volume firstid="12" lastid="12"><metadata type="volume" key="name" value="Mod"/><metadata type="volume" key="modifier" value="1"/></volume></object></config>`;
+    const r = await parse3mf(zipDeflate([{ name: '3D/3dmodel.model', text: main }, { name: 'Metadata/Slic3r_PE_model.config', text: cfg }]));
+    expect(r.objects).toHaveLength(1);
+    expect(r.objects[0].size).toEqual([10, 10, 10]);
+    expect(r.skipped.join()).toMatch(/Mod \(Modifier\).*support|support.*Mod/);
   });
 });
