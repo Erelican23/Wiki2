@@ -95,7 +95,8 @@ export function ColumnSplitter({ col, label }: { col: 'hist' | 'insp'; label: st
     if (to === null) return;
     e.preventDefault(); sync(setColWidth(col, to));
   };
-  return <div ref={ref} className={`splitter ${col}`} role="separator" aria-orientation="vertical" aria-label={label} aria-valuemin={220} aria-valuemax={420} tabIndex={0}
-    onPointerDown={onDown} onKeyDown={onKey} data-testid={`splitter-${col}`} />;
+  // display:contents-Hülle als Region: die Trennlinie liegt zwischen zwei Landmarken und braucht selbst eine (axe „region“)
+  return <div role="region" aria-label={label} style={{ display: 'contents' }}><div ref={ref} className={`splitter ${col}`} role="separator" aria-orientation="vertical" aria-label={label} aria-valuemin={220} aria-valuemax={420} tabIndex={0}
+    onPointerDown={onDown} onKeyDown={onKey} data-testid={`splitter-${col}`} /></div>;
 }
 
