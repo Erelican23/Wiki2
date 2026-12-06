@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { evalValue, parseExpr, parseGermanNumber, ExprError } from '../src/core/expr';
 import { defaultValues, validateModelDoc, validateResponse, withValues, type ModelDoc } from '../src/core/model';
-import { evaluateModel, triangulate, type EvalSuccess } from '../src/core/geometry';
+import { evaluateModel, triangulate, resultTriangles, type EvalSuccess } from '../src/core/geometry';
 import { stlBoundingBox, trianglesToStl } from '../src/core/stl';
 import { makeProject, parseProject } from '../src/core/project';
 import { finishMesh, importModel, meshSizeParams, upgradeImportScale } from '../src/core/importers';
@@ -74,7 +74,7 @@ describe('Abnahme U-Halter (lokale Geometrie)', () => {
 
   it('Laschen sitzen in der Draufsicht mittig an den beiden 70-mm-Seiten', () => {
     // Querschnitt unterhalb der Laschendicke außerhalb der Wände muss Material enthalten
-    const tris = triangulate(base.geom);
+    const tris = resultTriangles(base);
     let left = false, right = false;
     for (let i = 0; i < tris.length; i += 3) {
       const [x, y] = [tris[i], tris[i + 1]];
@@ -132,7 +132,7 @@ describe('Abnahme U-Halter (lokale Geometrie)', () => {
   });
 
   it('STL hat dieselben Maße (mm) wie die Vorschau', () => {
-    const bb = stlBoundingBox(trianglesToStl(triangulate(base.geom)));
+    const bb = stlBoundingBox(trianglesToStl(resultTriangles(base)));
     for (let i = 0; i < 3; i++) near(bb.size[i], base.bbox.size[i]);
     near(bb.size[0], 81);
   });
@@ -146,7 +146,7 @@ describe('Abnahme U-Halter (lokale Geometrie)', () => {
     expect(p.project.values).toEqual(values);
     const after = ok(evaluateModel(p.project.model, p.project.values));
     expect(after.bbox).toEqual(before.bbox);
-    expect(Array.from(triangulate(after.geom))).toEqual(Array.from(triangulate(before.geom)));
+    expect(Array.from(resultTriangles(after))).toEqual(Array.from(resultTriangles(before)));
   });
 
   it('withValues schreibt aktuelle Werte in die Beschreibung für Folgeprompts', () => {
@@ -173,7 +173,7 @@ describe('3MF-Export', () => {
     expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
     const m = load('u-halter');
     const r = ok(evaluateModel(m, defaultValues(m)));
-    const zip = trianglesTo3mf(triangulate(r.geom), 'U-Halter');
+    const zip = trianglesTo3mf(resultTriangles(r), 'U-Halter');
     const text = new TextDecoder().decode(zip); // ungepackt gespeichert
     expect(text.startsWith('PK')).toBe(true);
     expect(text).toContain('unit="millimeter"');
@@ -204,7 +204,7 @@ describe('Formen und Normteil-Bohrungen', () => {
     if (errs.length) throw new Error(errs.join('; '));
     return doc as unknown as ModelDoc;
   };
-  const vol = (r: EvalSuccess) => { const t = triangulate(r.geom); let v = 0; for (let i = 0; i < t.length; i += 9) v += (t[i] * (t[i + 4] * t[i + 8] - t[i + 5] * t[i + 7]) - t[i + 1] * (t[i + 3] * t[i + 8] - t[i + 5] * t[i + 6]) + t[i + 2] * (t[i + 3] * t[i + 7] - t[i + 4] * t[i + 6])) / 6; return v; };
+  const vol = (r: EvalSuccess) => { const t = resultTriangles(r); let v = 0; for (let i = 0; i < t.length; i += 9) v += (t[i] * (t[i + 4] * t[i + 8] - t[i + 5] * t[i + 7]) - t[i + 1] * (t[i + 3] * t[i + 8] - t[i + 5] * t[i + 6]) + t[i + 2] * (t[i + 3] * t[i + 7] - t[i + 4] * t[i + 6])) / 6; return v; };
   const plate = { type: 'box', size: [30, 30, 10], center: [0, 0, 5] };
 
   it('gerundete und gefaste Quader behalten ihre Außenmaße und verlieren Volumen', () => {
@@ -253,11 +253,27 @@ describe('Formen und Normteil-Bohrungen', () => {
   });
 });
 
+describe('Bohrungsmaße aus einer Quelle (UX-068)', async () => {
+  const { holeDefaultDiameter, applyHoleProfile } = await import('../src/core/holes');
+  it('Zugabe aus dem Profil, sonst ISO', () => {
+    expect(holeDefaultDiameter('M3', 'durchgang', { screw: 0.3 })).toBe(3.3);
+    expect(holeDefaultDiameter('M3', 'durchgang', { screw: 0.15 })).toBe(3.15);
+    expect(holeDefaultDiameter('M3', 'durchgang')).toBe(3.4);
+    expect(holeDefaultDiameter('M3', 'kernloch', { screw: 0.3 })).toBe(2.6);
+  });
+  it('Claude-Bohrungen ohne eigenen Durchmesser bekommen den Profilwert', () => {
+    const d = applyHoleProfile({ geometry: { type: 'subtract', children: [{ type: 'box', size: [1, 1, 1] }, { type: 'hole', standard: 'M3', kind: 'senkkopf', depth: 3, center: [0, 0, 0] }, { type: 'hole', standard: 'M3', kind: 'durchgang', depth: 3, center: [0, 0, 0], diameter: 3.6 }] } } as unknown as ModelDoc, { screw: 0.2 });
+    const ch = (d.geometry as unknown as { children: { diameter?: number }[] }).children;
+    expect(ch[1].diameter).toBe(3.2);
+    expect(ch[2].diameter).toBe(3.6);
+  });
+});
+
 describe('Drag & Drop von Elementen', async () => {
   const { placeElement, PALETTE } = await import('../src/core/place');
   const tpl = (await import('../src/templates/templates.json')).default as unknown as { id: string; model: ModelDoc }[];
   const plate = tpl.find((t) => t.id === 'montageplatte')!.model;
-  const vol = (r: EvalSuccess) => { const t = triangulate(r.geom); let v = 0; for (let i = 0; i < t.length; i += 9) v += (t[i] * (t[i + 4] * t[i + 8] - t[i + 5] * t[i + 7]) - t[i + 1] * (t[i + 3] * t[i + 8] - t[i + 5] * t[i + 6]) + t[i + 2] * (t[i + 3] * t[i + 7] - t[i + 4] * t[i + 6])) / 6; return v; };
+  const vol = (r: EvalSuccess) => { const t = resultTriangles(r); let v = 0; for (let i = 0; i < t.length; i += 9) v += (t[i] * (t[i + 4] * t[i + 8] - t[i + 5] * t[i + 7]) - t[i + 1] * (t[i + 3] * t[i + 8] - t[i + 5] * t[i + 6]) + t[i + 2] * (t[i + 3] * t[i + 7] - t[i + 4] * t[i + 6])) / 6; return v; };
   const v0 = defaultValues(plate);
   const r0 = ok(evaluateModel(plate, v0));
 
@@ -322,7 +338,7 @@ describe('Drag & Drop von Elementen', async () => {
     const doc = { format: 'druckteil-modell', version: 1, name: 'Import', parameters: [{ id: 'skalierung', label: 'Skalierung', unit: '%', value: 100, source: 'angegeben' }], geometry: { type: 'mesh', ref: 'import1', scale: 'skalierung / 100' } } as unknown as ModelDoc;
     expect(validateModelDoc(doc, { meshRefs: ['import1'] })).toEqual([]);
     expect(validateModelDoc(doc, { meshRefs: [] }).join()).toMatch(/kein importiertes Netz/);
-    const cube = triangulate((evaluateModel({ ...doc, geometry: { type: 'box', size: [20, 20, 20] } } as ModelDoc, {}) as EvalSuccess).geom);
+    const cube = resultTriangles(evaluateModel({ ...doc, geometry: { type: 'box', size: [20, 20, 20] } } as ModelDoc, {}) as EvalSuccess);
     const full = ok(evaluateModel(doc, { skalierung: 50 }, { import1: { triangles: cube } }));
     expect(full.bbox.min[2]).toBeCloseTo(0, 6);
     near(full.bbox.size[0], 10);
@@ -337,7 +353,7 @@ describe('Drag & Drop von Elementen', async () => {
     expect(res.model.parameters.some((p) => p.label === 'Position X')).toBe(true);
   });
   it('importiertes Netz auf Zielmaße in mm skalieren (auch je Achse) und alte Prozent-Projekte umwandeln', () => {
-    const box = triangulate((evaluateModel({ format: 'druckteil-modell', version: 1, name: 'B', parameters: [], geometry: { type: 'box', size: [40, 30, 80] } } as unknown as ModelDoc, {}) as EvalSuccess).geom);
+    const box = resultTriangles(evaluateModel({ format: 'druckteil-modell', version: 1, name: 'B', parameters: [], geometry: { type: 'box', size: [40, 30, 80] } } as unknown as ModelDoc, {}) as EvalSuccess);
     const mesh = finishMesh(box, 'Baum', 'stl');
     const doc = importModel(mesh);
     expect(validateModelDoc(doc, { meshRefs: ['import1'] })).toEqual([]);
@@ -360,7 +376,7 @@ describe('Drag & Drop von Elementen', async () => {
     expect(upgradeImportScale(up.doc, up.values, { import1: [1, 1, 1] })).toBeNull();
   });
   it('Umwandlung alter Prozent-Projekte schreibt auch Grenzen, abgeleitete Werte und Bedingungen von Bohrungen um', () => {
-    const box = triangulate((evaluateModel({ format: 'druckteil-modell', version: 1, name: 'B', parameters: [], geometry: { type: 'box', size: [40, 30, 80] } } as unknown as ModelDoc, {}) as EvalSuccess).geom);
+    const box = resultTriangles(evaluateModel({ format: 'druckteil-modell', version: 1, name: 'B', parameters: [], geometry: { type: 'box', size: [40, 30, 80] } } as unknown as ModelDoc, {}) as EvalSuccess);
     const mesh = finishMesh(box, 'Teil', 'stl');
     const old = {
       format: 'druckteil-modell', version: 1, name: 'Object_1',
@@ -388,7 +404,7 @@ describe('Import von STL, OBJ und STEP', async () => {
   const { createRequire } = await import('node:module');
   const req = createRequire(import.meta.url);
   const tdir = new URL('../node_modules/occt-import-js/test/testfiles/', import.meta.url);
-  const cubeTris = triangulate((evaluateModel({ format: 'druckteil-modell', version: 1, name: 'W', parameters: [], geometry: { type: 'box', size: [20, 10, 6] } } as unknown as ModelDoc, {}) as EvalSuccess).geom);
+  const cubeTris = resultTriangles(evaluateModel({ format: 'druckteil-modell', version: 1, name: 'W', parameters: [], geometry: { type: 'box', size: [20, 10, 6] } } as unknown as ModelDoc, {}) as EvalSuccess);
 
   it('STL binär und ASCII, mittig auf die Druckplatte, geschlossenes Netz erkannt', () => {
     const bin = imp.finishMesh(imp.parseStl(new Uint8Array(trianglesToStl(cubeTris, 'w')).buffer as ArrayBuffer), 'w', 'stl');
@@ -466,7 +482,7 @@ describe('3MF-Import', async () => {
   const rels = '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>';
 
   it('eigener 3MF-Export lässt sich wieder einlesen (gespeichert, ohne Kompression)', async () => {
-    const tris = triangulate((evaluateModel({ format: 'druckteil-modell', version: 1, name: 'W', parameters: [], geometry: { type: 'box', size: [12, 8, 4] } } as unknown as ModelDoc, {}) as EvalSuccess).geom);
+    const tris = resultTriangles(evaluateModel({ format: 'druckteil-modell', version: 1, name: 'W', parameters: [], geometry: { type: 'box', size: [12, 8, 4] } } as unknown as ModelDoc, {}) as EvalSuccess);
     const b = trianglesTo3mf(tris, 'Quader');
     const r = await parse3mf(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
     expect(r.objects).toHaveLength(1);

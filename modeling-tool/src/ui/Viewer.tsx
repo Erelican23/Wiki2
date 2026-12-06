@@ -6,8 +6,8 @@ import { formatGermanNumber } from '../core/expr';
 
 /** Farben der 3D-Ansicht (passend zu den Design-Tokens) */
 const COL = {
-  light: { model: '#c3cad2', stale: '#e3e5e8', edges: '#2b3540', grid1: '#c4cad1', grid2: '#dfe2e6', dim: '#c2410c', ok: '#00707a', bad: '#b42318' },
-  dark: { model: '#8d99a6', stale: '#4a525c', edges: '#0d1013', grid1: '#3b4249', grid2: '#2b3036', dim: '#ff8a4c', ok: '#3fb3bd', bad: '#ff7b6e' },
+  light: { model: '#c3cad2', stale: '#e3e5e8', edges: '#2b3540', grid1: '#c4cad1', grid2: '#dfe2e6', dim: '#c2410c', ok: '#00707a', bad: '#b42318', warn: '#e0a800' },
+  dark: { model: '#8d99a6', stale: '#4a525c', edges: '#0d1013', grid1: '#3b4249', grid2: '#2b3036', dim: '#ff8a4c', ok: '#3fb3bd', bad: '#ff7b6e', warn: '#f0c040' },
 };
 
 const HALF = 100;
@@ -33,6 +33,14 @@ export interface ViewerProps {
   /** Element-Platzierung: per Drag & Drop (immer) oder Klick, wenn ein Element ausgewählt ist */
   placing?: string | null;
   onPlace?: (hit: PlaceHit, itemId: string) => void;
+  /** Klick ohne Ziehen im Werkzeug Drehen: Fläche als Kontext wählen (UX-040); null = ins Leere */
+  onSelect?: (hit: PlaceHit | null) => void;
+  /** Druckplatte des gewählten Druckers (X × Y in mm) und ob das Teil passt (UX-008) */
+  bed?: [number, number, number] | null;
+  fits?: boolean;
+  /** Druckbarkeitsbefunde im Modell (UX-015): eingefärbte Dreiecke und Markierung einer Stelle */
+  marks?: Float32Array | null;
+  pin?: [number, number, number] | null;
 }
 export const DRAG_MIME = 'application/x-druckteil-element';
 export interface PlaceHit { point: [number, number, number]; normal: [number, number, number]; thickness?: number }
@@ -41,16 +49,19 @@ export interface Measurement { a: [number, number, number]; b: [number, number, 
 interface Ctx {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.OrthographicCamera; controls: OrbitControls;
   mesh: THREE.Mesh; back: THREE.Mesh; ghost: THREE.Mesh; ghostEdges: THREE.LineSegments; edges: THREE.LineSegments; grid: THREE.Group; dims: THREE.Group; meas: THREE.Group; plane: THREE.Plane; render: () => void;
+  marks: THREE.Mesh; pin: THREE.Group;
 }
 
 export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(props, ref) {
-  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip, measure, onMeasure, placing, onPlace } = props;
+  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip, measure, onMeasure, placing, onPlace, bed, fits, marks, pin, onSelect } = props;
   const measLabel = useRef<HTMLSpanElement>(null);
   const measPts = useRef<THREE.Vector3[]>([]);
   const measureRef = useRef({ on: false, cb: onMeasure });
   measureRef.current = { on: !!measure, cb: onMeasure };
   const placeRef = useRef({ item: placing ?? null, cb: onPlace });
   placeRef.current = { item: placing ?? null, cb: onPlace };
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
   const host = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const ctx = useRef<Ctx | null>(null);
@@ -85,7 +96,10 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     const grid = new THREE.Group();
     const dims = new THREE.Group();
     const meas = new THREE.Group(); meas.renderOrder = 10;
-    scene.add(grid, mesh, back, edges, ghost, ghostEdges, dims, meas);
+    const marks = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: COL.light.warn, transparent: true, opacity: 0.75, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, side: THREE.DoubleSide }));
+    marks.renderOrder = 4;
+    const pinG = new THREE.Group(); pinG.renderOrder = 11;
+    scene.add(grid, mesh, back, edges, ghost, ghostEdges, dims, meas, marks, pinG);
     const render = () => {
       renderer.render(scene, camera);
       const w = el.clientWidth, h = el.clientHeight;
@@ -112,7 +126,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
-    ctx.current = { renderer, scene, camera, controls, mesh, back, ghost, ghostEdges, edges, grid, dims, meas, plane, render };
+    ctx.current = { renderer, scene, camera, controls, mesh, back, ghost, ghostEdges, edges, grid, dims, meas, plane, render, marks, pin: pinG };
 
     // Messen: Klick ohne Ziehen wählt einen Punkt; Ecken in der Nähe rasten ein
     let down: { x: number; y: number } | null = null;
@@ -183,6 +197,10 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
       if (placeRef.current.item && down && e.button === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 4) {
         const h = pick(e.clientX, e.clientY);
         if (h) { showPreview(null); placeRef.current.cb?.(h, placeRef.current.item); }
+        return;
+      }
+      if (!measureRef.current.on && selectRef.current && down && e.button === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 4) {
+        selectRef.current(pick(e.clientX, e.clientY));
         return;
       }
       if (!measureRef.current.on || !down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
@@ -258,10 +276,10 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     (c.back.material as THREE.MeshBasicMaterial).color.set(k.dim);
     c.edges.visible = showEdges;
     c.grid.visible = showGrid;
-    rebuildGrid(c.grid, boxRef.current, dark);
+    rebuildGrid(c.grid, boxRef.current, dark, bed ?? null, fits !== false, bbox);
     rebuildDims(c.dims, labels.current!, labelPos, bbox, showDims, k.dim);
     c.render();
-  }, [stale, dark, showEdges, showGrid, showDims, bbox, triangles]);
+  }, [stale, dark, showEdges, showGrid, showDims, bbox, triangles, bed, fits]);
 
   useEffect(() => {
     const c = ctx.current; if (!c) return;
@@ -272,6 +290,29 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     c.ghostEdges.geometry = edgeGeometry(ghost ?? null);
     c.render();
   }, [ghost]);
+
+  // Befunde: Flächen einfärben, Stelle markieren (Kugel mit Stiel)
+  useEffect(() => {
+    const c = ctx.current; if (!c) return;
+    const k = dark ? COL.dark : COL.light;
+    c.marks.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    if (marks && marks.length) g.setAttribute('position', new THREE.BufferAttribute(marks, 3));
+    c.marks.geometry = g;
+    (c.marks.material as THREE.MeshBasicMaterial).color.set(k.warn);
+    c.pin.children.forEach((o) => (o as THREE.Mesh).geometry?.dispose());
+    c.pin.clear();
+    if (pin && bbox) {
+      const diag = Math.hypot(bbox.max[0] - bbox.min[0], bbox.max[1] - bbox.min[1], bbox.max[2] - bbox.min[2]);
+      const r = Math.max(0.5, diag * 0.018);
+      const mat = new THREE.MeshBasicMaterial({ color: k.bad, depthTest: false });
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mat);
+      ball.position.set(pin[0], pin[1], pin[2] + r * 3);
+      const stem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...pin), ball.position.clone()]), new THREE.LineBasicMaterial({ color: k.bad, depthTest: false }));
+      c.pin.add(stem, ball);
+    }
+    c.render();
+  }, [marks, pin, dark, bbox]);
 
   useEffect(() => {
     const c = ctx.current; if (!c) return;
@@ -304,6 +345,31 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     c.render();
   };
   useImperativeHandle(ref, () => ({ setView }));
+  /** Tastatur in der fokussierten Ansicht (UX-041): Pfeile drehen um 15°, Umschalt+Pfeile verschieben, +/− zoomen */
+  const onKey = (e: React.KeyboardEvent) => {
+    const c = ctx.current; if (!c || e.ctrlKey || e.metaKey || e.altKey) return;
+    const { camera, controls } = c;
+    const k = e.key;
+    if (k === '+' || k === '=' || k === '-') {
+      camera.zoom *= k === '-' ? 1 / 1.2 : 1.2; camera.updateProjectionMatrix();
+    } else if (k.startsWith('Arrow') && e.shiftKey) {
+      const w = (camera.right - camera.left) / camera.zoom * 0.05, h = (camera.top - camera.bottom) / camera.zoom * 0.05;
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+      const d = k === 'ArrowLeft' ? right.multiplyScalar(w) : k === 'ArrowRight' ? right.multiplyScalar(-w) : k === 'ArrowUp' ? up.multiplyScalar(-h) : up.multiplyScalar(h);
+      camera.position.add(d); controls.target.add(d);
+    } else if (k.startsWith('Arrow')) {
+      const off = camera.position.clone().sub(controls.target);
+      const r = off.length();
+      let az = Math.atan2(off.y, off.x), pol = Math.acos(Math.min(1, Math.max(-1, off.z / r)));
+      const step = Math.PI / 12;
+      if (k === 'ArrowLeft') az -= step; else if (k === 'ArrowRight') az += step;
+      else if (k === 'ArrowUp') pol = Math.max(0.01, pol - step); else pol = Math.min(Math.PI - 0.01, pol + step);
+      off.set(r * Math.sin(pol) * Math.cos(az), r * Math.sin(pol) * Math.sin(az), r * Math.cos(pol));
+      camera.position.copy(controls.target).add(off);
+    } else return;
+    e.preventDefault(); e.stopPropagation();
+    controls.update(); c.render();
+  };
   // Messung verwerfen, wenn das Werkzeug aus ist oder sich die Geometrie ändert
   useEffect(() => {
     const c = ctx.current as unknown as { clearMeasure?: () => void } | null;
@@ -314,20 +380,43 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
   useEffect(() => { if (fitKey > 0) setView('iso'); }, [fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="viewer-canvas" ref={host} data-testid="viewer">
+    <div className="viewer-canvas" ref={host} data-testid="viewer" tabIndex={0} role="application" onKeyDown={onKey}
+      aria-label="3D-Ansicht des Bauteils. Pfeiltasten drehen, Umschalt und Pfeiltasten verschieben, Plus und Minus zoomen.">
       <div className="dim-labels" ref={labels} />
       <div className="dim-labels"><span className="dimlabel meas" ref={measLabel} style={{ display: 'none' }} data-testid="measure-label" /></div>
     </div>
   );
 });
 
-function rebuildGrid(group: THREE.Group, box: THREE.Box3, dark: boolean) {
+function rebuildGrid(group: THREE.Group, box: THREE.Box3, dark: boolean, bed: [number, number, number] | null, fits: boolean, bbox: ViewerProps['bbox']) {
   group.children.forEach((o) => (o as THREE.LineSegments).geometry?.dispose());
   group.clear();
+  const k = dark ? COL.dark : COL.light;
+  const rect = (w: number, h: number, cx: number, cy: number, color: string, z = 0.02) => {
+    const g = new THREE.BufferGeometry().setFromPoints([[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, y]) => new THREE.Vector3(cx + (x * w) / 2, cy + (y * h) / 2, z)));
+    return new THREE.Line(g, new THREE.LineBasicMaterial({ color }));
+  };
+  if (bed) {
+    // Echte Plattengröße mit 10-mm-Raster und Rand; passt das Teil nicht, rote Umrandung seiner Grundfläche
+    const step = 10;
+    const pts: number[] = [];
+    for (let x = -bed[0] / 2; x <= bed[0] / 2 + 1e-6; x += step) pts.push(x, -bed[1] / 2, 0, x, bed[1] / 2, 0);
+    for (let y = -bed[1] / 2; y <= bed[1] / 2 + 1e-6; y += step) pts.push(-bed[0] / 2, y, 0, bed[0] / 2, y, 0);
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)), new THREE.LineBasicMaterial({ color: k.grid2 }));
+    group.add(lines, rect(bed[0], bed[1], 0, 0, k.grid1));
+    if (!fits && bbox) {
+      group.add(rect(bbox.max[0] - bbox.min[0], bbox.max[1] - bbox.min[1], (bbox.max[0] + bbox.min[0]) / 2, (bbox.max[1] + bbox.min[1]) / 2, k.bad, 0.05));
+      // Das zu große Teil verdeckt die Platte; ihr Rand wird deshalb durch das Teil hindurch gezeichnet
+      const edge = rect(bed[0], bed[1], 0, 0, k.bad);
+      const m = edge.material as THREE.LineBasicMaterial; m.depthTest = false; m.transparent = true; m.opacity = 0.85;
+      edge.renderOrder = 10;
+      group.add(edge);
+    }
+    return;
+  }
   const span = box.isEmpty() ? 100 : Math.max(box.max.x - box.min.x, box.max.y - box.min.y) * 1.8;
   const step = span > 400 ? 50 : span > 120 ? 10 : 5;
   const size = Math.max(Math.ceil(span / step / 2) * step * 2, 40);
-  const k = dark ? COL.dark : COL.light;
   const g = new THREE.GridHelper(size, size / step, k.grid1, k.grid2);
   g.rotation.x = Math.PI / 2;
   group.add(g);

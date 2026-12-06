@@ -1,0 +1,403 @@
+{
+  "version": "2.1.335 (Claude Code)",
+  "model": "Standard der CLI",
+  "rows": [
+    {
+      "id": "abst-1",
+      "art": "Abstandshalter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 16.4,
+      "question": false,
+      "reasons": [],
+      "size": "12 × 12 × 10"
+    },
+    {
+      "id": "abst-2",
+      "art": "Abstandshalter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 15.3,
+      "question": false,
+      "reasons": [],
+      "size": "8 × 8 × 25"
+    },
+    {
+      "id": "abst-3",
+      "art": "Abstandshalter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 21.8,
+      "question": false,
+      "reasons": [],
+      "size": "11.5 × 10 × 15"
+    },
+    {
+      "id": "abst-4",
+      "art": "Abstandshalter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 14.6,
+      "question": false,
+      "reasons": [],
+      "size": "20 × 20 × 2"
+    },
+    {
+      "id": "abst-5",
+      "art": "Abstandshalter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 16.9,
+      "question": false,
+      "reasons": [],
+      "size": "18 × 18 × 6"
+    },
+    {
+      "id": "halt-1",
+      "art": "Halter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 33.3,
+      "question": false,
+      "reasons": [],
+      "size": "60.6 × 40 × 25"
+    },
+    {
+      "id": "halt-2",
+      "art": "Halter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 38.1,
+      "question": false,
+      "reasons": [],
+      "size": "12 × 39.2 × 7.3"
+    },
+    {
+      "id": "halt-3",
+      "art": "Halter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 50.3,
+      "question": false,
+      "reasons": [],
+      "size": "32.5 × 70 × 25"
+    },
+    {
+      "id": "halt-4",
+      "art": "Halter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 38,
+      "question": false,
+      "reasons": [],
+      "size": "61 × 81 × 30"
+    },
+    {
+      "id": "halt-5",
+      "art": "Halter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 22.4,
+      "question": false,
+      "reasons": [],
+      "size": "30 × 80 × 40"
+    },
+    {
+      "id": "halt-6",
+      "art": "Halter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 38.8,
+      "question": false,
+      "reasons": [],
+      "size": "25.6 × 55.6 × 5"
+    },
+    {
+      "id": "halt-7",
+      "art": "Halter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 43.6,
+      "question": false,
+      "reasons": [],
+      "size": "20 × 60 × 34"
+    },
+    {
+      "id": "wink-1",
+      "art": "Winkel",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 34.2,
+      "question": false,
+      "reasons": [],
+      "size": "40 × 20 × 40"
+    },
+    {
+      "id": "wink-2",
+      "art": "Winkel",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 29.9,
+      "question": false,
+      "reasons": [],
+      "size": "25 × 60 × 30"
+    },
+    {
+      "id": "wink-3",
+      "art": "Winkel",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 21,
+      "question": false,
+      "reasons": [],
+      "size": "20 × 80 × 3"
+    },
+    {
+      "id": "wink-4",
+      "art": "Winkel",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 30.1,
+      "question": false,
+      "reasons": [],
+      "size": "20 × 20 × 20"
+    },
+    {
+      "id": "wink-5",
+      "art": "Winkel",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 35.2,
+      "question": false,
+      "reasons": [],
+      "size": "60 × 60 × 4"
+    },
+    {
+      "id": "geh-1",
+      "art": "Gehäuse",
+      "ok": true,
+      "status": "modell",
+      "attempts": 2,
+      "seconds": 39.7,
+      "question": false,
+      "reasons": [],
+      "size": "35 × 55 × 17"
+    },
+    {
+      "id": "geh-2",
+      "art": "Gehäuse",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 25.7,
+      "question": false,
+      "reasons": [],
+      "size": "44 × 64 × 22"
+    },
+    {
+      "id": "geh-3",
+      "art": "Gehäuse",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 26.2,
+      "question": false,
+      "reasons": [],
+      "size": "53.6 × 83.6 × 6"
+    },
+    {
+      "id": "geh-4",
+      "art": "Gehäuse",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 36.7,
+      "question": false,
+      "reasons": [],
+      "size": "55 × 75 × 27.5"
+    },
+    {
+      "id": "geh-5",
+      "art": "Gehäuse",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 25.5,
+      "question": false,
+      "reasons": [],
+      "size": "80 × 120 × 30"
+    },
+    {
+      "id": "geh-6",
+      "art": "Gehäuse",
+      "ok": false,
+      "status": "fehler",
+      "attempts": 0,
+      "seconds": 86.5,
+      "question": false,
+      "reasons": [
+        "Claude Code hat keine gültige Modellbeschreibung geliefert."
+      ]
+    },
+    {
+      "id": "clip-1",
+      "art": "Clip",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 49.2,
+      "question": false,
+      "reasons": [],
+      "size": "12 × 35.2 × 19.3"
+    },
+    {
+      "id": "clip-2",
+      "art": "Clip",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 40.2,
+      "question": false,
+      "reasons": [],
+      "size": "8.3 × 23.3 × 10"
+    },
+    {
+      "id": "clip-3",
+      "art": "Clip",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 40.6,
+      "question": false,
+      "reasons": [],
+      "size": "14 × 37 × 15"
+    },
+    {
+      "id": "clip-4",
+      "art": "Clip",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 30,
+      "question": false,
+      "reasons": [],
+      "size": "10 × 23.2 × 10"
+    },
+    {
+      "id": "adap-1",
+      "art": "Adapter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 29.2,
+      "question": false,
+      "reasons": [],
+      "size": "32 × 32 × 55"
+    },
+    {
+      "id": "adap-2",
+      "art": "Adapter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 30.1,
+      "question": false,
+      "reasons": [],
+      "size": "60 × 60 × 5"
+    },
+    {
+      "id": "adap-3",
+      "art": "Adapter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 37.7,
+      "question": false,
+      "reasons": [],
+      "size": "39 × 39 × 60"
+    },
+    {
+      "id": "adap-4",
+      "art": "Adapter",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 22.7,
+      "question": false,
+      "reasons": [],
+      "size": "40 × 40 × 3"
+    },
+    {
+      "id": "plat-1",
+      "art": "Platte",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 21.9,
+      "question": false,
+      "reasons": [],
+      "size": "60 × 100 × 4"
+    },
+    {
+      "id": "plat-2",
+      "art": "Platte",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 20.3,
+      "question": false,
+      "reasons": [],
+      "size": "25 × 70 × 2"
+    },
+    {
+      "id": "plat-3",
+      "art": "Platte",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 23.4,
+      "question": false,
+      "reasons": [],
+      "size": "100 × 150 × 5"
+    },
+    {
+      "id": "plat-4",
+      "art": "Platte",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 21.3,
+      "question": false,
+      "reasons": [],
+      "size": "20 × 40 × 8"
+    },
+    {
+      "id": "frei-1",
+      "art": "Unklar",
+      "ok": true,
+      "status": "modell",
+      "attempts": 1,
+      "seconds": 65.6,
+      "question": false,
+      "reasons": [],
+      "size": "70 × 100 × 76.5"
+    }
+  ]
+}

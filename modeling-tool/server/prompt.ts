@@ -30,6 +30,7 @@ Parameter: {"id":"camelCaseOhneUmlaute","label":"Deutsche Bezeichnung","unit":"m
             "min":Zahl|Ausdruck,"max":Zahl|Ausdruck,"step":Zahl,"source":"angegeben"|"vorschlag","group":"optional","hint":"optional"}
 - "angegeben": Wert stammt aus dem Text des Nutzers. "vorschlag": von dir ergänzter Wert.
 - unit: "mm" für Längen, "°" für Winkel, "" für Anzahlen (dann "integer": true).
+- label: kurz, höchstens 24 Zeichen (z. B. "Laschenbreite"); Erklärungen gehören in "hint".
 - step: 0.1 für Spiel/Toleranzen und Bohrungen, 0.5 für Wand-/Bodenstärken, 1 für große Maße.
 - Setze sinnvolle min/max aus der Konstruktion (min/max dürfen andere Parameter-IDs verwenden).
 
@@ -57,6 +58,8 @@ Knoten (nur diese Typen, keine weiteren Felder):
 - {"type":"translate","offset":[x,y,z],"children":[Knoten,...]}
 - {"type":"rotate","angles":[ax,ay,az],"children":[Knoten,...]}   Grad, um den Ursprung
 - {"type":"union","children":[Knoten,...]}
+- {"type":"pattern","count":n,"step":[dx,dy,dz],"children":[Knoten,...]}   n Kopien im Abstand step (Reihe); optional
+    "count2":m,"step2":[...] für ein Raster. Die erste Kopie liegt an der Originalstelle.
 - {"type":"subtract","children":[Grundkörper, abzuziehender Körper, ...]}
 Jeder Knoten darf zusätzlich "label":"Deutsche Beschreibung" haben (empfohlen).
 
@@ -114,13 +117,17 @@ export interface GenerateRequest {
   model?: ModelDoc;
   values?: Record<string, number>;
   /** Verlauf einer laufenden Rückfrage: ursprünglicher Wunsch + Fragen */
-  clarification?: { originalPrompt: string; questions: Frage[] };
+  clarification?: { originalPrompt: string; questions: Frage[]; answers?: string[] };
   /** Nutzer erlaubt ausdrücklich Vorschlagswerte statt Rückfragen */
   allowSuggestions?: boolean;
   /** Parameter-IDs, deren Wert Claude nicht ändern darf */
   locked?: string[];
+  /** Von Hand geänderte Parameter: beibehalten, außer der Wunsch betrifft sie (UX-028) */
+  protected?: string[];
   /** Bild (data:-URL) als zusätzliche Eingabe */
   image?: string;
+  /** Im Modell gewählte Fläche als Kontext (UX-040) */
+  selection?: { text: string; point: [number, number, number]; normal: [number, number, number]; size?: [number, number] };
   /** Importierte Netze im Modell (nur Kenndaten, keine Dreiecke) */
   meshes?: Record<string, { name: string; size: [number, number, number]; triangles: number; closed: boolean }>;
 }
@@ -143,12 +150,21 @@ export function buildPrompt(req: GenerateRequest, tol?: Tolerances | null): stri
         'Positionen von Anbauten/Bohrungen beziehen sich auf die Hüllbox; das Netz liegt nach Skalierung und Drehung wieder mittig auf z = 0. Du kannst die Form des Netzes selbst nicht parametrisch ändern; sag das in "hinweise", wenn es gewünscht ist.');
     }
     if (req.locked?.length) parts.push('', `GESPERRTE Parameter (ID und Wert unbedingt unverändert lassen): ${req.locked.join(', ')}`);
+    const prot = (req.protected ?? []).filter((id) => !req.locked?.includes(id));
+    if (prot.length) parts.push('', `Vom Nutzer von Hand eingestellte Werte (beibehalten, außer der Änderungswunsch betrifft genau dieses Maß oder das ganze Teil, z. B. „alles 20 % größer“): ${prot.join(', ')}`);
+    if (req.clarification) parts.push('', `Ursprünglicher Änderungswunsch: ${req.clarification.originalPrompt}`, '', 'Deine Rückfragen und die Antworten des Nutzers:', answerLines(req.clarification));
+    if (req.selection) parts.push('', selectionLine(req.selection));
     parts.push('', `Änderungswunsch: ${req.prompt}`);
   } else if (req.clarification) {
     parts.push('Erstelle ein neues Modell.');
     parts.push('', `Ursprünglicher Wunsch: ${req.clarification.originalPrompt}`);
-    parts.push('', 'Deine Rückfragen:', req.clarification.questions.map((q) => `- ${typeof q === 'string' ? q : q.frage}`).join('\n'));
-    parts.push('', `Antwort des Nutzers: ${req.prompt}`);
+    if (req.clarification.answers) {
+      parts.push('', 'Deine Rückfragen und die Antworten des Nutzers:', answerLines(req.clarification));
+      parts.push('', `Antwort des Nutzers: ${req.prompt}`);
+    } else {
+      parts.push('', 'Deine Rückfragen:', req.clarification.questions.map((q) => `- ${typeof q === 'string' ? q : q.frage}`).join('\n'));
+      parts.push('', `Antwort des Nutzers: ${req.prompt}`);
+    }
   } else {
     parts.push('Erstelle ein neues Modell.', '', `Wunsch des Nutzers: ${req.prompt}`);
   }
@@ -156,6 +172,22 @@ export function buildPrompt(req: GenerateRequest, tol?: Tolerances | null): stri
   if (req.allowSuggestions) parts.push('', 'Der Nutzer wünscht ausdrücklich einen ersten Entwurf: stelle keine Rückfrage, sondern ergänze fehlende Maße als sichtbare Vorschlagswerte (source "vorschlag").');
   parts.push('', 'Antworte jetzt nur mit dem JSON-Objekt.');
   return parts.join('\n');
+}
+
+/** Gewählte Fläche: Wörter wie „hier“ oder „auf diese Fläche“ beziehen sich darauf (UX-040) */
+export function selectionLine(s: NonNullable<GenerateRequest['selection']>): string {
+  const r = (v: number) => Math.round(v * 100) / 100;
+  const ax = ['x', 'y', 'z'][s.normal.map(Math.abs).indexOf(Math.max(...s.normal.map(Math.abs)))];
+  const sg = s.normal[['x', 'y', 'z'].indexOf(ax)] > 0 ? '+' : '-';
+  return `Der Nutzer hat im Modell eine Fläche gewählt: ${s.text}. Angeklickter Punkt (${s.point.map(r).join(', ')}) mm, Flächennormale ${sg}${ax}${s.size ? `, Fläche ${s.size.map(r).join(' × ')} mm` : ''}. Wörter wie „hier“, „da“ oder „auf diese Fläche“ beziehen sich auf diese Fläche; setze neue Elemente dort (Mittelpunkt auf der Fläche, Öffnung/Richtung = Flächennormale), sofern der Wunsch nichts anderes sagt.`;
+}
+
+/** Je Frage eine Zeile mit der Antwort; leere Antworten soll Claude als Vorschlag ergänzen (UX-005) */
+export function answerLines(c: NonNullable<GenerateRequest['clarification']>): string {
+  return c.questions.map((q, i) => {
+    const a = c.answers?.[i]?.trim();
+    return `- ${typeof q === 'string' ? q : q.frage}\n  Antwort: ${a ? a : '(keine Angabe – schlage einen sinnvollen Wert vor, source "vorschlag")'}`;
+  }).join('\n');
 }
 
 export function buildRepairPrompt(original: string, previousOutput: string, errors: string[]): string {

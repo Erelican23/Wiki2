@@ -1,0 +1,17 @@
+.qform { border: 1px solid var(--accent); background: var(--panel); border-radius: var(--r2); padding: 10px 12px; margin-bottom: 8px; box-shadow: var(--shadow); max-height: 46vh; overflow: auto; }
+.qform.qform-start { margin-bottom: 0; }
+.qform-h { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.qform-h > .i { color: var(--accent-ink); }
+.qform-h .small { color: var(--text-3); }
+.qf + .qf { margin-top: 10px; }
+.qf label { display: block; font-weight: 500; margin-bottom: 4px; }
+.qf-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.qf-row .txt { flex: 1 1 160px; min-width: 140px; }
+.chip.on { border-color: var(--accent); background: var(--accent-weak); color: var(--accent-ink); }
+.qform-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.qform-note { color: var(--text-3); margin-left: auto; }
+.caps { font-size: var(--fs-caption); color: var(--text-2); margin: 8px 0 0; }
+.caps b { color: var(--text); font-weight: 600; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent-ink); text-decoration: underline; cursor: pointer; font: inherit; }
+.caps-pop { max-width: 420px; font-size: var(--fs-caption); }
+.caps-pop ul { margin: 4px 0 8px; padding-left: 18px; }

@@ -3,7 +3,7 @@
  * Maße sind kompakte Zeilen; der Regler erscheint nur am aktiven Feld.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { evalValue, formatGermanNumber, parseGermanNumber } from '../core/expr';
+import { evalValue, formatGermanNumber, isExpression, parseGermanNumber, parseInputNumber } from '../core/expr';
 import * as H from '../core/history';
 import type { Param } from '../core/model';
 import { meshSizeParams } from '../core/importers';
@@ -12,6 +12,8 @@ import { Icon } from './icons';
 import * as A from './state/actions';
 import { set, useApp } from './state/store';
 import { IconButton, Tip } from './ui';
+import { CheckItem } from './Stage';
+import './styles/inspector.css';
 
 const fmt = (n: number, d = 2) => formatGermanNumber(n, d);
 const numOr = (v: Param['min'], scope: Record<string, number>, fallback: number) => {
@@ -20,6 +22,8 @@ const numOr = (v: Param['min'], scope: Record<string, number>, fallback: number)
 };
 
 export function Inspector() {
+  // Nur im Entwicklungsmodus: künstlicher Renderfehler für den Test der Fehlerseite
+  if (import.meta.env.DEV && (window as unknown as { __msCrash?: boolean }).__msCrash) throw new Error('Test-Absturz');
   const history = useApp((s) => s.history);
   const draft = useApp((s) => s.draft);
   const shown = useApp((s) => s.shown);
@@ -74,10 +78,9 @@ export function Inspector() {
       <div className="ph"><h2>Bauteil</h2><span className="meta">{model.parameters.length} Maße</span><div className="grow" /><IconButton icon="panelR" label="Bauteil-Spalte ausblenden" onClick={() => set({ inspectorOpen: false })} side="left" /></div>
       <div className="insp-body">
         {suggestions.length > 0 && (
-          <div className="sugg-bar" data-testid="suggestions">
-            <span><b>{suggestions.length}</b> {suggestions.length === 1 ? 'Wert hat' : 'Werte haben'} Claude ergänzt <span className="sugg-mark">so markiert</span>.</span>
-            <button type="button" className="btn small" onClick={() => void A.acceptSuggestions()}>Vorschläge übernehmen</button>
-          </div>
+          <p className="sugg-bar" data-testid="suggestions">
+            <b>{suggestions.length}</b> {suggestions.length === 1 ? 'Wert hat' : 'Werte haben'} Claude ergänzt (<span className="sugg-mark">so markiert</span>). Ändern oder mit Enter bestätigen.
+          </p>
         )}
 
         {elements.length > 0 && (
@@ -137,13 +140,16 @@ export function Inspector() {
           <h3 id="sec-c" className="sec-h">Druckbarkeit{checks && <span className={`meta ${warn ? 'warn' : 'ok'}`}>{warn ? `${warn} ${warn === 1 ? 'Hinweis' : 'Hinweise'}` : 'alles in Ordnung'}</span>}</h3>
           <ul className="checks" data-testid="checks">
             {!checks && <li className="check pending"><span className="spin" />Wird geprüft</li>}
-            {checks?.map((c) => <li key={c.id} className={`check ${c.level}`}><Icon name={c.level === 'ok' ? 'check' : 'warn'} size={14} />{c.text}</li>)}
+            {checks?.map((c) => <CheckItem key={c.id} c={c} />)}
           </ul>
         </section>
       </div>
     </aside>
   );
 }
+
+/** Einheit für Screenreader ausgeschrieben */
+const unitWord = (u: string) => ({ mm: 'Millimeter', '°': 'Grad', '%': 'Prozent', cm: 'Zentimeter' } as Record<string, string>)[u] ?? u;
 
 function ParamRow({ param, value, scope, error, locked, flash }: { param: Param; value: number; scope: Record<string, number>; error?: string; locked: boolean; flash: boolean }) {
   const [text, setText] = useState(fmt(value, 3));
@@ -157,16 +163,35 @@ function ParamRow({ param, value, scope, error, locked, flash }: { param: Param;
   const min = numOr(param.min, scope, 0);
   const max = numOr(param.max, scope, Math.max(param.value * 3, param.value + 20, 10));
   const commit = (t: string) => {
+    window.clearTimeout(typing.current); A.pendingTyping.delete(param.id);
     setText(t);
-    const n = parseGermanNumber(t);
+    const n = parseInputNumber(t);
     setBad(Number.isNaN(n));
     A.editParam(param.id, Number.isNaN(n) ? null : n);
   };
+  // Tippen: erst nach 300 ms Pause rechnen und Fehler zeigen (UX-039); Pfeiltasten und Regler wirken sofort
+  const typing = useRef<number | undefined>(undefined);
+  const type = (t: string) => {
+    setText(t); setBad(false);
+    window.clearTimeout(typing.current);
+    typing.current = window.setTimeout(() => commit(t), 300);
+    A.pendingTyping.set(param.id, () => commit(t));
+  };
+  // Enter oder Fokusverlust: sofort übernehmen; ein Rechenausdruck wird als Zahl eingesetzt (UX-060)
+  const flush = () => {
+    window.clearTimeout(typing.current);
+    const n = parseInputNumber(text);
+    if (isExpression(text)) commit(fmt(Number(n.toFixed(6)), 3));
+    else if (parseGermanNumber(text) !== value || bad) commit(text);
+  };
+  useEffect(() => () => { window.clearTimeout(typing.current); A.pendingTyping.delete(param.id); }, [param.id]);
   const bump = (dir: 1 | -1, factor = 1) => {
     const n = parseGermanNumber(text);
     const base = Number.isNaN(n) ? value : n;
-    commit(fmt(Number((Math.round((base + dir * step * factor) / step) * step).toFixed(6)), 3));
+    const q = step * Math.min(1, factor); // Strg: Zehntelschritte, sonst auf das Raster runden
+    commit(fmt(Number((Math.round((base + dir * step * factor) / q) * q).toFixed(6)), 3));
   };
+  const toEdge = (n: number) => commit(fmt(n, 3));
   const changed = Math.abs(value - param.value) > 1e-9;
   const invalid = bad || !!error;
   const sugg = param.source === 'vorschlag';
@@ -178,18 +203,29 @@ function ParamRow({ param, value, scope, error, locked, flash }: { param: Param;
       onFocus={() => setActive(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setActive(false); }}>
       <div className="row">
         <label htmlFor={id} className={sugg ? 'sugg' : ''}>
-          {sugg ? <Tip label="Von Claude vorgeschlagen. Ändern oder oben übernehmen." side="left"><span className="name">{param.label}</span></Tip> : <span className="name" title={param.label.length > 22 ? param.label : undefined}>{param.label}</span>}
-          {changed && <span className="mod" aria-label="geändert" />}
+          {sugg ? <Tip label="Von Claude vorgeschlagen. Ändern oder mit Enter bestätigen." side="left"><span className="name">{param.label}</span></Tip> : <span className="name" title={param.label}>{param.label}</span>}
+          {changed && !locked && <Tip label="Von Hand geändert: Claude behält diesen Wert bei Änderungen bei, außer du nennst das Maß oder änderst das ganze Bauteil." side="left"><span className="mod" role="img" aria-label="von Hand geändert, geschützt" data-testid="manual"><Icon name="pin" size={11} /></span></Tip>}
+          {changed && locked && <span className="mod dot" aria-label="geändert" />}
         </label>
         {changed && <IconButton icon="reset" size={13} className="reset" label={`Zurück auf ${fmt(param.value, 3)} ${param.unit}`} onClick={() => A.resetParam(param.id)} side="left" />}
         <IconButton icon={locked ? 'lock' : 'unlock'} size={13} className={`lock ${locked ? 'on' : ''}`} pressed={locked}
           label={locked ? `${param.label} gesperrt: Claude ändert diesen Wert nicht` : `${param.label} sperren, damit Claude ihn nicht ändert`} onClick={() => A.toggleLock(param.id)} side="left" />
-        <div className="num">
+        {/* Klick auf Rahmen oder Einheit setzt den Fokus ins Feld (UX-018) */}
+        <div className="num" onMouseDown={(e) => { const inp = e.currentTarget.querySelector('input'); if (inp && e.target !== inp) { e.preventDefault(); inp.focus(); inp.select(); } }}>
           <input id={id} data-param={param.id} inputMode="decimal" value={text} aria-invalid={invalid} aria-describedby={invalid ? msgId : undefined}
-            onChange={(e) => commit(e.target.value)}
+            role="spinbutton" aria-valuenow={Number.isFinite(value) ? value : undefined} aria-valuemin={min} aria-valuemax={max}
+            aria-valuetext={`${fmt(value, 3)} ${unitWord(param.unit)}`}
+            onChange={(e) => type(e.target.value)} onBlur={flush}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowUp') { e.preventDefault(); bump(1, e.shiftKey ? 10 : 1); }
-              if (e.key === 'ArrowDown') { e.preventDefault(); bump(-1, e.shiftKey ? 10 : 1); }
+              if (e.key === 'Enter') { flush(); if (param.source === 'vorschlag') void A.acceptSuggestions([param.id]); }
+              // Spinbutton-Tasten (UX-064): Umschalt oder Bild auf/ab × 10, Strg × 0,1, Pos1/Ende = Grenzen
+              const f = e.shiftKey ? 10 : e.ctrlKey || e.metaKey ? 0.1 : 1;
+              if (e.key === 'ArrowUp') { e.preventDefault(); bump(1, f); }
+              if (e.key === 'ArrowDown') { e.preventDefault(); bump(-1, f); }
+              if (e.key === 'PageUp') { e.preventDefault(); bump(1, 10); }
+              if (e.key === 'PageDown') { e.preventDefault(); bump(-1, 10); }
+              if (e.key === 'Home') { e.preventDefault(); toEdge(min); }
+              if (e.key === 'End') { e.preventDefault(); toEdge(max); }
               if (e.key === 'Escape' && bad) { e.preventDefault(); setText(fmt(value, 3)); setBad(false); A.revertDraft(); }
             }} />
           <span className="unit">{param.unit}</span>

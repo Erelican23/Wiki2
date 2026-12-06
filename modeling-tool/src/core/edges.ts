@@ -4,9 +4,12 @@
  * Hier werden solche Kanten weggelassen: Eine Kante mit nur einem Nachbardreieck wird nur gezeichnet,
  * wenn ihr Mittelpunkt nicht auf einer Kante eines anderen, gleich ausgerichteten Dreiecks liegt.
  */
+export const EDGE_LIMIT = 200_000;
 export function featureEdges(tris: Float32Array, thresholdDeg = 30, maxTriangles = 60000): Float32Array {
   const n = tris.length / 9;
-  if (n === 0) return new Float32Array();
+  // Ab EDGE_LIMIT Dreiecken kostet die Kantensuche Sekunden je Änderung (gemessen: 1,8 s bei 800k).
+  // Dichte Netze zeigen ihre Form ohnehin über die Schattierung, deshalb dort keine Linien.
+  if (n === 0 || n > EDGE_LIMIT) return new Float32Array();
   const q = (v: number) => Math.round(v * 1e4);
   const key = (i: number) => `${q(tris[i])},${q(tris[i + 1])},${q(tris[i + 2])}`;
   const normals = new Float32Array(n * 3);

@@ -4,7 +4,7 @@
  * Schreibt die erzeugten Modellbeschreibungen nach ./acceptance-output/.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { evaluateModel, triangulate, type EvalSuccess } from '../src/core/geometry';
+import { evaluateModel, triangulate, resultTriangles, type EvalSuccess } from '../src/core/geometry';
 import { defaultValues, type ModelDoc, type Param } from '../src/core/model';
 import { makeProject, parseProject } from '../src/core/project';
 import { generate } from '../server/generate';
@@ -43,7 +43,7 @@ async function main() {
   const across = lenAxis === 1 ? sx : sy;
   check('Laschen ragen an den langen Seiten über die Wände hinaus', across > 57 + 2, `Breite quer ${across.toFixed(2)} mm`);
   // Laschen beidseitig + nur mittig: Material jenseits der Wand liegt nur in einem schmalen Bereich um die Mitte
-  const t = triangulate(r1.geom);
+  const t = resultTriangles(r1);
   let left = false, right = false, maxAlong = 0;
   for (let i = 0; i < t.length; i += 3) {
     const q = lenAxis === 1 ? t[i] : t[i + 1], a = lenAxis === 1 ? t[i + 1] : t[i];

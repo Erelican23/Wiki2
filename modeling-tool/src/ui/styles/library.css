@@ -1,0 +1,12 @@
+.lib { margin-top: 20px; }
+.lib-h { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.lib-q { max-width: 240px; }
+.lib-grid { list-style: none; padding: 0; margin: 8px 0 0; }
+.lib-item { position: relative; }
+.lib-item .tcard { width: 100%; }
+.lib-item .tcard .small { display: block; }
+.lib-del { position: absolute; top: 4px; right: 4px; opacity: 0; background: var(--surface, #fff); }
+.lib-item:hover .lib-del, .lib-item:focus-within .lib-del { opacity: 1; }
+.lib-f { display: flex; gap: 16px; margin-top: 6px; }
+.lib-f .linklike { display: inline-flex; align-items: center; min-height: 24px; }
+.trash-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; cursor: default; }

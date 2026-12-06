@@ -159,6 +159,19 @@ export function parseGermanNumber(s: string): number {
   return Number(t.replace(',', '.'));
 }
 
+/**
+ * Eingabe im Maßfeld (UX-060): Zahl mit Komma oder Punkt, oder ein Rechenausdruck mit + − * / und Klammern
+ * („50+2*0,5“ → 51). Bezeichner und Funktionen sind hier nicht erlaubt. NaN, wenn ungültig.
+ */
+export function parseInputNumber(s: string): number {
+  const n = parseGermanNumber(s);
+  if (!Number.isNaN(n)) return n;
+  const t = s.trim().replace(/\s/g, '').replace(/−/g, '-').replace(/×/g, '*').replace(/:/g, '/');
+  if (!/^[-+*/().,\d]+$/.test(t) || !/\d/.test(t)) return NaN;
+  try { const r = evalExpr(parseExpr(t.replace(/,/g, '.')), {}); return Number.isFinite(r) ? r : NaN; } catch { return NaN; }
+}
+export const isExpression = (s: string) => Number.isNaN(parseGermanNumber(s)) && !Number.isNaN(parseInputNumber(s));
+
 export function formatGermanNumber(n: number, maxDigits = 2): string {
   return n.toLocaleString('de-DE', { maximumFractionDigits: maxDigits, useGrouping: false });
 }

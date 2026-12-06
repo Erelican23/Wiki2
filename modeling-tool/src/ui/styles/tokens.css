@@ -1,0 +1,62 @@
+/* MorphSmith – Designsystem „Werkbank“: globale Tokens
+   Petrol = Aktion und Auswahl. Signalorange = Maße, Messen, Schnitt. Nichts sonst ist farbig.
+   4-px-Raster, Radien 4/6, Schriftskala wie Fluent 2 in rem (12/14/16/20/28 px bei 100 %), 2 Gewichte (400/600).
+   Jede Komponente hat ihr eigenes Stylesheet unter src/ui/styles/; Schriftgrößen nur über diese Tokens. */
+:root, [data-theme='light'] {
+  --bg: #f6f7f8; --panel: #ffffff; --panel-2: #f2f4f5; --view: #eceef0;
+  --line: #dde1e5; --line-2: #c9cfd5;
+  --text: #16191d; --text-2: #4a525c; --text-3: #5f6771;
+  --accent: #00707a; --accent-hover: #005c64; --accent-weak: #e1f1f2; --accent-ink: #00575f; --on-accent: #ffffff;
+  --dim: #c2410c; --dim-weak: #fdeee6;
+  --ok: #1e7a46; --ok-weak: #e5f4ea; --warn: #8a5300; --warn-weak: #fff3dc; --err: #b42318; --err-weak: #fdecea;
+  --shadow: 0 1px 2px rgba(16, 24, 32, .06), 0 4px 16px rgba(16, 24, 32, .08);
+  --focus: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent);
+  --fs-caption: 0.75rem; --fs-body: 0.875rem; --fs-subtitle: 1rem; --fs-title: 1.25rem; --fs-display: 1.75rem;
+  --r1: 4px; --r2: 6px;
+  --hist-w: 260px; --insp-w: 320px; --top-h: 48px;
+  color-scheme: light;
+}
+[data-theme='dark'] {
+  --bg: #15181b; --panel: #1c2024; --panel-2: #242a2f; --view: #121518;
+  --line: #2e353b; --line-2: #3d454c;
+  --text: #e8ebee; --text-2: #b4bcc4; --text-3: #9aa3ac;
+  --accent: #3fb3bd; --accent-hover: #5cc4cd; --accent-weak: #15363a; --accent-ink: #7fd3da; --on-accent: #0d1a1c;
+  --dim: #ff8a4c; --dim-weak: #3a2418;
+  --ok: #5fcf8e; --ok-weak: #18301f; --warn: #f0b45a; --warn-weak: #33280f; --err: #ff7b6e; --err-weak: #3a1a17;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 4px 16px rgba(0, 0, 0, .35);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { font: 400 var(--fs-body)/1.45 'Segoe UI Variable Text', 'Segoe UI', Inter, system-ui, sans-serif; color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { margin: 0; font-weight: 600; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skip { position: absolute; left: 8px; top: -40px; z-index: 100; background: var(--accent); color: var(--on-accent); padding: 6px 10px; border-radius: var(--r2); font-weight: 600; text-decoration: none; }
+.skip:focus { top: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.grow { flex: 1; }
+.small { font-size: var(--fs-caption); color: var(--text-3); }
+.mono { font-family: 'Cascadia Mono', Consolas, ui-monospace, monospace; font-size: var(--fs-caption); word-break: break-all; }
+.i { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.rot90 { transform: rotate(90deg); }
+kbd, .kbd { font: 400 var(--fs-caption)/1 inherit; font-family: inherit; padding: 2px 5px; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: var(--r1); color: var(--text-2); background: var(--panel); }
+code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--fs-caption); }
+.linklike { background: none; border: 0; padding: 0; color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.spin { width: 14px; height: 14px; border: 2px solid var(--line-2); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; flex: none; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; scroll-behavior: auto !important; } }
+@media (max-width: 1199px) { :root { --insp-w: 280px; } }
+
+/* Windows-Kontrastdesigns (UX-017): Hintergründe und Schatten fallen weg, deshalb Zustände über Umrisse zeigen */
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  .num:focus-within, .search:focus-within, .txt:focus, .prompt textarea:focus, .start-box textarea:focus { outline: 2px solid Highlight; outline-offset: 1px; }
+  .ib.on, .ib[aria-pressed='true'], .seg > button.on, .chip.on, .pal-item.on, .check-btn.on, .mi[data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .num.err, .p.err .num { border: 2px dashed Mark; }
+  .btn.primary { border: 2px solid ButtonText; }
+  .i { stroke: currentColor; }
+  .e.current { border-left: 4px solid Highlight; }
+}

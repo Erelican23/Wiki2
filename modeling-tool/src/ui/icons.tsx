@@ -1,5 +1,6 @@
 const P: Record<string, string> = {
   cube: 'M12 2 3 7v10l9 5 9-5V7z|m3 7 9 5 9-5M12 12v10',
+  target: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z|M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z|M12 11.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1z',
   top: 'M4 4h16v16H4z|M4 12h16',
   front: 'M4 8h16v12H4z|M8 8V4h8v4',
   side: 'M4 20V8l6-4h10v12l-6 4z|M14 20V8m0 0H4m10 0 6-4',
@@ -25,6 +26,7 @@ const P: Record<string, string> = {
   spark: 'M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6',
   x: 'M6 6l12 12M18 6 6 18',
   lock: 'M6 11h12v10H6z|M8 11V7a4 4 0 0 1 8 0v4',
+  pin: 'M12 16v6|M9 3h6l-1 6 3 3v2H7v-2l3-3z',
   unlock: 'M6 11h12v10H6z|M8 11V7a4 4 0 0 1 7.5-2',
   plus: 'M12 5v14M5 12h14',
   layers: 'm12 2 10 5-10 5L2 7z|m2 17 10 5 10-5|m2 12 10 5 10-5',

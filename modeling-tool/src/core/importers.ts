@@ -15,7 +15,12 @@ export interface MeshInfo {
 }
 export interface ImportedMesh { name: string; format: 'stl' | 'obj' | 'step' | '3mf'; triangles: Float32Array; info: MeshInfo }
 
-export const MAX_TRIANGLES = 250_000;
+/** Harte Grenze (Speicher); darüber im CAD oder Slicer vereinfachen */
+export const MAX_TRIANGLES = 3_000_000;
+/** Ab hier fragt der Import, ob vereinfacht werden soll (Bohrungen und Anbauten wären sonst zu langsam) */
+export const SIMPLIFY_AT = 300_000;
+/** Zielanzahl beim Vereinfachen */
+export const SIMPLIFY_TO = 200_000;
 export const SLOW_TRIANGLES = 60_000;
 
 export class ImportError extends Error {}
@@ -73,7 +78,7 @@ export function occtToTriangles(res: { success: boolean; meshes: { attributes: {
 export function finishMesh(tris: Float32Array, name: string, format: ImportedMesh['format']): ImportedMesh {
   const count = tris.length / 9;
   if (!count) throw new ImportError('Die Datei enthält keine Dreiecke.');
-  if (count > MAX_TRIANGLES) throw new ImportError(`Das Netz hat ${count.toLocaleString('de-DE')} Dreiecke; unterstützt werden bis ${MAX_TRIANGLES.toLocaleString('de-DE')}. Bitte vorher im CAD/Slicer vereinfachen.`);
+  if (count > MAX_TRIANGLES) throw new ImportError(`Das Netz hat ${count.toLocaleString('de-DE')} Dreiecke; unterstützt werden bis ${MAX_TRIANGLES.toLocaleString('de-DE')}. Bitte vorher im CAD-Programm oder Slicer vereinfachen.`);
   const mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < tris.length; i++) { const k = i % 3; const x = tris[i]; if (!Number.isFinite(x)) throw new ImportError('Das Netz enthält ungültige Koordinaten.'); if (x < mn[k]) mn[k] = x; if (x > mx[k]) mx[k] = x; }
   const off = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, mn[2]];

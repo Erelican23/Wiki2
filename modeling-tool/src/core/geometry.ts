@@ -20,6 +20,8 @@ export interface EvalSuccess {
   bbox: { min: [number, number, number]; max: [number, number, number]; size: [number, number, number] };
   bodies: number;
   warnings: string[];
+  /** Schnellpfad (UX-006): fertige Dreiecke ohne CSG; geom ist dann leer */
+  triangles?: Float32Array;
 }
 export interface EvalFailure { ok: false; errors: string[] }
 export type EvalResult = EvalSuccess | EvalFailure;
@@ -49,7 +51,78 @@ export function meshToGeom(tris: Float32Array): Geom3 {
 }
 const meshCache = new WeakMap<Float32Array, Geom3>();
 
-export function evaluateModel(doc: ModelDoc, values: Record<string, number>, meshes: MeshStore = {}): EvalResult {
+// ---------- Schnellpfad für importierte Netze (UX-006) ----------
+/** Netz ohne Dreiecke mit Fläche 0 (wie meshToGeom), zwischengespeichert */
+const cleanCache = new WeakMap<Float32Array, { tris: Float32Array; min: number[]; max: number[]; bodies: number }>();
+function cleanMesh(src: Float32Array) {
+  let c = cleanCache.get(src);
+  if (c) return c;
+  const keep: number[] = [];
+  for (let i = 0; i + 8 < src.length; i += 9) {
+    const ux = src[i + 3] - src[i], uy = src[i + 4] - src[i + 1], uz = src[i + 5] - src[i + 2], vx = src[i + 6] - src[i], vy = src[i + 7] - src[i + 1], vz = src[i + 8] - src[i + 2];
+    const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+    if (cx * cx + cy * cy + cz * cz >= 1e-18) keep.push(i);
+  }
+  const tris = keep.length * 9 === src.length ? src : new Float32Array(keep.length * 9);
+  if (tris !== src) keep.forEach((i, k) => tris.set(src.subarray(i, i + 9), k * 9));
+  const { min, max } = boundsOf(tris);
+  c = { tris, min, max, bodies: meshBodies(tris) };
+  cleanCache.set(src, c);
+  return c;
+}
+export function boundsOf(t: Float32Array) {
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < t.length; i++) { const k = i % 3, x = t[i]; if (x < min[k]) min[k] = x; if (x > max[k]) max[k] = x; }
+  return { min, max };
+}
+/** Zusammenhängende Teile eines Netzes über gemeinsame Eckpunkte */
+export function meshBodies(t: Float32Array): number {
+  const n = t.length / 9;
+  if (!n) return 0;
+  const { min, max } = boundsOf(t);
+  const q = Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2], 1e-9) * 1e-6;
+  const ids = new Map<string, number>();
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (i: number): number => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+  for (let i = 0; i < n; i++) for (let v = 0; v < 3; v++) {
+    const b = i * 9 + v * 3;
+    const k = `${Math.round(t[b] / q)},${Math.round(t[b + 1] / q)},${Math.round(t[b + 2] / q)}`;
+    const o = ids.get(k);
+    if (o === undefined) ids.set(k, i); else { const a = find(i), c = find(o); if (a !== c) parent[a] = c; }
+  }
+  let roots = 0;
+  for (let i = 0; i < n; i++) if (find(i) === i) roots++;
+  return roots;
+}
+/** Drehmatrix wie JSCAD transforms.rotate([ax, ay, az]): erst um X, dann Y, dann Z */
+function rotMatrix(a: [number, number, number]) {
+  const [cx, cy, cz] = a.map(Math.cos), [sx, sy, sz] = a.map(Math.sin);
+  return [
+    cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx,
+    sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx,
+    -sy, cy * sx, cy * cx,
+  ];
+}
+function applyRot(t: Float32Array, m: number[]) {
+  const o = new Float32Array(t.length);
+  for (let i = 0; i < t.length; i += 3) {
+    const x = t[i], y = t[i + 1], z = t[i + 2];
+    o[i] = m[0] * x + m[1] * y + m[2] * z; o[i + 1] = m[3] * x + m[4] * y + m[5] * z; o[i + 2] = m[6] * x + m[7] * y + m[8] * z;
+  }
+  return o;
+}
+function translateT(t: Float32Array, d: number[], inPlace = false) {
+  const o = inPlace ? t : new Float32Array(t.length);
+  for (let i = 0; i < t.length; i += 3) { o[i] = t[i] + d[0]; o[i + 1] = t[i + 1] + d[1]; o[i + 2] = t[i + 2] + d[2]; }
+  return o;
+}
+/** Nur Netz mit Skalierung/Drehung/Verschiebung, ohne Booleans? Dann reicht eine Matrix. */
+function fastable(n: GeoNode, meshes: MeshStore): boolean {
+  if (n.type === 'mesh') { const m = meshes[n.ref]; return !!m && 'triangles' in m; }
+  return (n.type === 'translate' || n.type === 'rotate' || n.type === 'union') && n.children.length === 1 && fastable(n.children[0], meshes);
+}
+
+export function evaluateModel(doc: ModelDoc, values: Record<string, number>, meshes: MeshStore = {}, opts: { noFastPath?: boolean } = {}): EvalResult {
   const errors: string[] = [];
   const cache = new Map<string, Expr>();
   const scope: Record<string, number> = Object.create(null);
@@ -153,6 +226,16 @@ export function evaluateModel(doc: ModelDoc, values: Record<string, number>, mes
       }
       case 'union':
         return unionOf(n.children, w);
+      case 'pattern': {
+        const cnt = (v: Value) => { const c = Math.round(num(v, name(n, w))); if (!(c >= 1 && c <= 100)) throw new GeoError(`${name(n, w)}: Anzahl muss zwischen 1 und 100 liegen (ergibt ${fmt(c)})`); return c; };
+        const c1 = cnt(n.count), c2 = n.count2 !== undefined ? cnt(n.count2) : 1;
+        if (c1 * c2 > 400) throw new GeoError(`${name(n, w)}: höchstens 400 Kopien`);
+        const s1 = vec(n.step, name(n, w)), s2 = n.step2 ? vec(n.step2, name(n, w)) : [0, 0, 0];
+        const base = unionOf(n.children, w);
+        const copies: Geom3[] = [];
+        for (let i = 0; i < c1; i++) for (let j = 0; j < c2; j++) copies.push(transforms.translate([s1[0] * i + s2[0] * j, s1[1] * i + s2[1] * j, s1[2] * i + s2[2] * j], base));
+        return copies.length === 1 ? copies[0] : booleans.union(...copies);
+      }
       case 'mesh': {
         const m = meshes[n.ref];
         if (!m) throw new GeoError(`${name(n, w)}: importiertes Netz „${n.ref}“ fehlt`);
@@ -250,6 +333,47 @@ export function evaluateModel(doc: ModelDoc, values: Record<string, number>, mes
     return gs.length === 1 ? gs[0] : booleans.union(...gs);
   };
 
+  if (!opts.noFastPath && fastable(doc.geometry, meshes)) {
+    let bodies = 1;
+    const fast = (n: GeoNode, w: string): Float32Array => {
+      if (n.type === 'translate') return translateT(fast(n.children[0], `${w}.children[0]`), vec(n.offset, name(n, w)));
+      if (n.type === 'rotate') return applyRot(fast(n.children[0], `${w}.children[0]`), rotMatrix(vec(n.angles, name(n, w)).map((x) => (x * Math.PI) / 180) as [number, number, number]));
+      if (n.type === 'union') return fast(n.children[0], `${w}.children[0]`);
+      if (n.type !== 'mesh') throw new GeoError('Schnellpfad: unerwarteter Knoten');
+      const c = cleanMesh((meshes[n.ref] as { triangles: Float32Array }).triangles);
+      bodies = c.bodies;
+      let sc: number[];
+      if (n.size !== undefined) {
+        const target = vec(n.size, name(n, w));
+        if (!target.every((x) => x > 1e-6)) throw new GeoError(`${name(n, w)}: Maße müssen größer als 0 sein`);
+        sc = target.map((x, i) => x / Math.max(1e-9, c.max[i] - c.min[i]));
+      } else {
+        const k = n.scale !== undefined ? num(n.scale, name(n, w)) : 1;
+        if (!(k > 1e-6)) throw new GeoError(`${name(n, w)}: Skalierung muss größer als 0 sein`);
+        sc = [k, k, k];
+      }
+      const a = n.rotate ? vec(n.rotate, name(n, w)).map((x) => (x * Math.PI) / 180) as [number, number, number] : [0, 0, 0] as [number, number, number];
+      const r = a.some((x) => x !== 0) ? rotMatrix(a) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
+      // Skalieren und Drehen in einem Schritt: M = R · S
+      const m = [r[0] * sc[0], r[1] * sc[1], r[2] * sc[2], r[3] * sc[0], r[4] * sc[1], r[5] * sc[2], r[6] * sc[0], r[7] * sc[1], r[8] * sc[2]];
+      const t = applyRot(c.tris, m);
+      const b = boundsOf(t);
+      return translateT(t, [-(b.min[0] + b.max[0]) / 2, -(b.min[1] + b.max[1]) / 2, -b.min[2]], true);
+    };
+    try {
+      const triangles = fast(doc.geometry, 'geometry');
+      if (!triangles.length) return { ok: false, errors: ['Die Geometrie ist leer (z. B. wurde alles abgezogen)'] };
+      const { min, max } = boundsOf(triangles) as unknown as { min: [number, number, number]; max: [number, number, number] };
+      const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]] as [number, number, number];
+      if (bodies > 1) warnings.push(`Das Modell besteht aus ${bodies} getrennten Teilen. Prüfe, ob alle Elemente miteinander verbunden sind.`);
+      if (min[2] < -1e-6) warnings.push(`Das Modell reicht unter die Druckplatte (z min = ${fmt(min[2])} mm).`);
+      return { ok: true, geom: geometries.geom3.create(), triangles, scope: { ...scope }, derived, bbox: { min, max, size }, bodies, warnings };
+    } catch (e) {
+      if (e instanceof GeoError || e instanceof ExprError) return { ok: false, errors: [e.message] };
+      return { ok: false, errors: [`Geometrie konnte nicht berechnet werden: ${(e as Error).message}`] };
+    }
+  }
+
   let geom: Geom3;
   try { geom = build(doc.geometry, 'geometry'); }
   catch (e) {
@@ -323,6 +447,9 @@ function pointOnSegment(p: number[], a: number[], b: number[], len: number): boo
   const dx = px - t * ux, dy = py - t * uy, dz = pz - t * uz;
   return dx * dx + dy * dy + dz * dz < 1e-8;
 }
+
+/** Dreiecke eines Ergebnisses: aus dem Schnellpfad oder aus der CSG-Geometrie */
+export const resultTriangles = (r: EvalSuccess) => r.triangles ?? triangulate(r.geom);
 
 /** Dreiecke (flach, in mm) aus der Geometrie – Grundlage für Vorschau UND STL. */
 export function triangulate(geom: Geom3): Float32Array {

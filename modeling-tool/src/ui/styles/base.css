@@ -1,0 +1,43 @@
+/* Knöpfe */
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r2); border: 1px solid var(--line-2); background: var(--panel); color: var(--text); font-weight: 600; white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--panel-2); }
+.btn:disabled { color: var(--text-3); opacity: .6; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.primary:disabled { background: var(--line-2); border-color: var(--line-2); color: var(--text-3); opacity: 1; }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+.btn.ghost:hover:not(:disabled) { background: var(--panel-2); color: var(--text); }
+.btn.small { height: 26px; padding: 0 8px; font-size: var(--fs-caption); }
+.ib { width: 32px; height: 32px; display: inline-grid; place-items: center; border: 0; border-radius: var(--r2); background: transparent; color: var(--text-2); flex: none; }
+.ib:hover:not(:disabled) { background: var(--panel-2); color: var(--text); }
+.ib:disabled { opacity: .4; }
+.ib.on, .ib[aria-pressed='true'] { background: var(--accent-weak); color: var(--accent-ink); }
+.seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: var(--r2); overflow: hidden; background: var(--panel); }
+.seg > button { border: 0; background: transparent; height: 28px; padding: 0 10px; font-size: var(--fs-caption); color: var(--text-2); border-left: 1px solid var(--line); }
+.seg > button:first-child { border-left: 0; }
+.seg > button.on { background: var(--accent-weak); color: var(--accent-ink); font-weight: 600; }
+.seg.icons { border: 0; background: transparent; gap: 2px; }
+.seg.icons .ib { width: 30px; height: 30px; border-left: 0; }
+.chip { border: 1px solid var(--line-2); background: var(--panel); border-radius: 999px; padding: 3px 10px; font-size: var(--fs-caption); color: var(--text-2); }
+.chip:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-ink); }
+.check-row { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+.check-row input { accent-color: var(--accent); width: 15px; height: 15px; }
+/* Tooltip, Menü, Popover */
+.tip { background: #1f252b; color: #fff; font-size: var(--fs-caption); padding: 5px 8px; border-radius: var(--r1); display: flex; gap: 8px; align-items: center; z-index: 60; max-width: 280px; }
+.tip kbd { background: transparent; color: #cfd6dc; border-color: #5a636c; }
+.menu, .pop { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r2); box-shadow: var(--shadow); padding: 4px; min-width: 240px; z-index: 50; }
+.pop { min-width: 180px; padding: 8px 12px; }
+.mi { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border-radius: var(--r1); outline: none; cursor: default; user-select: none; }
+.mi[data-highlighted] { background: var(--accent-weak); color: var(--accent-ink); }
+.mi[data-disabled] { color: var(--text-3); opacity: .6; }
+.mi kbd, .mi .mmeta, .mi .end { margin-left: auto; }
+.mi .mmeta { font-size: var(--fs-caption); color: var(--text-3); }
+.msep { height: 1px; background: var(--line); margin: 4px 0; }
+/* Seitenspalten */
+.ph { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); flex: none; }
+.ph h2 { font-size: var(--fs-body); }
+.ph .meta, .sec-h .meta { font-size: var(--fs-caption); color: var(--text-3); font-weight: 400; }
+.meta.warn { color: var(--warn); }
+.meta.ok { color: var(--ok); }
+.empty-small { color: var(--text-3); padding: 16px; font-size: var(--fs-caption); list-style: none; margin: 0; }
+details > summary { line-height: 24px; cursor: pointer; }

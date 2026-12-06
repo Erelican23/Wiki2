@@ -55,21 +55,43 @@ Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
 
 ## Funktionen
 
-Aufbau „Werkbank“: Kopfzeile oben, **Verlauf** links (einklappbar), **Modell** mit Eingabezeile in der Mitte, **Bauteil** rechts.
+Aufbau „Werkbank“: Kopfzeile oben, **Verlauf** links (einklappbar), **Ansicht** mit Eingabezeile in der Mitte, **Bauteil** rechts.
+Begriffe: [docs/glossar.md](docs/glossar.md). Die Spaltenbreiten lassen sich an den Trennlinien ziehen (oder mit Fokus und Pfeiltasten), 220–420 px, gemerkt.
 Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippen, öffnen, importieren, zuletzt bearbeitet).
 
-- **Kopfzeile:** Projektmenü (Neu, Vorlage, Öffnen, Zuletzt geöffnet, Import, Speichern, Tastenkürzel, Einstellungen), Titel mit
-  Speicherstand, Rückgängig/Wiederholen, eine Primäraktion „An &lt;Slicer&gt;“ (ohne Slicer: „STL exportieren“; das zuletzt
-  gewählte Format wird Standard) mit Menü für STL und 3MF.
+- **Kopfzeile:** Menü „Datei“ (Neues Bauteil, Vorlage, Bibliothek, Datei öffnen, Import, Speichern, Als Datei exportieren,
+  Papierkorb, Tastenkürzel, Einstellungen), Titel mit Speicherstand („Gespeichert · HH:MM“), Rückgängig/Wiederholen, eine feste Primäraktion „An &lt;Slicer&gt;“ (ohne Slicer: „3MF speichern“, Strg+E) mit Menü für 3MF und STL
+  (Strg+Umschalt+E). Die Übergabe an den Slicer nutzt je Aufruf einen eigenen Dateinamen; läuft der Slicer schon, bietet die
+  Meldung „Im Explorer zeigen“ an. Bei der ersten Übergabe weist ein einmaliger Hinweis auf die Rückfrage von Bambu Studio hin.
 - **Verlauf (links):** eine Zeitleiste für alles: Erzeugen, KI-Änderungen mit Änderungsliste, Maßänderungen (schnelle Änderungen
   am selben Maß werden zusammengefasst), Elemente, Importe, Exporte („STL exportiert, Stand 4 · 81,6 × 70 × 23 mm“), Rückfragen
   mit Antwort-Schaltflächen und Fehler mit aufklappbaren Details. „Zurück zu hier“ stellt einen Stand wieder her (selbst
   rückgängig machbar), „Vorher zeigen“ legt den früheren Stand orange über das Modell. Strg+Z/Y laufen über denselben Verlauf.
-  Der Verlauf wird im Projekt gespeichert. „Neu“, Vorlage, Öffnen und Import lassen das vorige Bauteil zurückholen (Strg+Z).
+  Der Verlauf wird im Projekt gespeichert.
+- **Rückfragen:** Fehlt Claude ein wichtiges Maß, erscheint über der Eingabezeile ein Formular mit einem Feld je Frage
+  (Vorschläge zum Anklicken oder eigene Angabe), „Mit diesen Antworten erstellen“, „Claude soll Werte vorschlagen“ und
+  „Verwerfen“. Die Eingabezeile ändert währenddessen weiter das aktuelle Bauteil.
+- **Fortschritt:** Während einer Anfrage zeigt MorphSmith die Schritte mit Zeit („Claude entwirft“, „Antwort wird geprüft“,
+  „Korrektur angefordert (2/2): Grund“, „Geometrie wird berechnet“). In der Desktop-App zeigt die Taskleiste den Fortschritt
+  und blinkt, wenn die Antwort im Hintergrund fertig wird.
+- **Von Hand geänderte Maße** (Stecknadel-Symbol) bleiben bei KI-Änderungen erhalten, außer der Text nennt das Maß oder das
+  ganze Teil („alles 20 % größer“). Ändert Claude sie trotzdem, bietet der Verlauf „Meine Werte wiederherstellen“.
+- **Einstellungen → Claude:** Modellauswahl (Standard der CLI, Opus, Sonnet, Haiku, eigener Wert) mit „Verbindung testen“.
+  **Protokoll:** `generations.log` neben `settings.json`, eine Zeile je Anfrage (Zeit, Dauer, Versuche, Ergebnis, ohne Text,
+  außer es ist eingeschaltet).
+- **Prüfsatz:** `npm run bench` schickt 36 typische Prompts (`tests/bench/prompts.json`) an die echte CLI und schreibt einen
+  Bericht mit Erfolgsquote je Teilart nach `docs/benchmark/`. Vor jeder Änderung an Prompt oder Modell ausführen.
+- **Bibliothek:** Jedes Bauteil liegt automatisch in der Bibliothek (Ordner `bauteile` neben `settings.json`) und wird bei
+  jeder Änderung gesichert; „Neues Bauteil“ verliert also nichts. Die Startansicht zeigt „Zuletzt bearbeitet“ mit
+  Vorschaubildern. Gelöschte Bauteile landen 30 Tage im Papierkorb. Beim ersten Start werden alte Sicherungen
+  (`autosave.json`, geschlossene Bauteile, zuletzt geöffnete Dateien) einmalig übernommen. Strg+S schreibt in die
+  verknüpfte Datei, sonst fragt es nach einem Speicherort für eine `.morph`-Datei (ZIP mit `project.json`, binären Netzen
+  und Vorschaubild; alte `.json`-Projekte bleiben lesbar). `.morph` öffnet sich per Doppelklick in MorphSmith. Beim
+  Schließen wartet die App, bis die letzte Sicherung geschrieben ist.
 - **Eingabezeile (unter dem Modell):** Änderung beschreiben (Enter sendet), Bild anhängen (Knopf, Strg+V, ins Fenster ziehen),
   „Neues Bauteil“, Claude-Status. Klingt ein Text nach einem neuen Teil, fragt ein Hinweis „Neues Bauteil anlegen“ oder
   „Als Änderung senden“; einen Modusschalter gibt es nicht mehr.
-- **Modell (Mitte):** Werkzeugleiste mit genau einem aktiven Werkzeug: Drehen (V), **Einfügen** (I), **Messen** (M), **Schnitt** (S);
+- **Ansicht (Mitte):** Werkzeugleiste mit genau einem aktiven Werkzeug: Drehen (V), **Einfügen** (I), **Messen** (M), **Schnitt** (S);
   Esc beendet. Oben links Außenmaße, lichte Weite und Druckbarkeits-Plakette, oben rechts Ansichten (1–4, F) und „Anzeige“
   (Maße, Kanten, Druckplatte). Modell in mattem Grau, Petrol für Auswahl, Orange nur für Maße, Messen und Schnitt.
 - **Einfügen:** Ausklapper im Modell mit Schraubengröße M2–M8, **Bohrungsdurchmesser Ø** (vorbelegt mit dem Normwert,
@@ -87,16 +109,50 @@ Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippe
   mit, „einzeln“ verzerrt gezielt. Der Maßstab in % steht unter „Abgeleitet“. Ältere Projekte mit Prozent-Skalierung werden
   beim Öffnen umgestellt. Drehung um X/Y/Z bleibt als Parameter. Bohrungen/Anbauten per Drag & Drop (feste Koordinaten) oder per Prompt; Claude bekommt nur die Kenndaten
   (Hüllbox, Dreiecke), nicht das Netz. Das Netz wird in der Projektdatei eingebettet. Modelle mit Netz rechnen in einem Web Worker
-  mit 30 s Zeitlimit; bei Überschreitung bleibt der letzte gültige Stand stehen.
+  mit 30 s Zeitlimit; bei Überschreitung bleibt der letzte gültige Stand stehen. Größe und Drehung eines Netzes ohne Bohrungen
+  rechnet MorphSmith direkt als Matrix (ohne CSG): Ändern der Größe an einem Netz mit 800 000 Dreiecken dauert damit etwa
+  eine halbe Sekunde statt über einer Minute. Ab 300 000 Dreiecken fragt der Import, ob das Netz unverändert oder auf etwa
+  200 000 Dreiecke vereinfacht übernommen wird (mit Angabe der größten Abweichung in mm); über 3 Millionen lehnt er ab.
+  Über 200 000 Dreiecken zeigt die Vorschau keine Kantenlinien.
   3MF: auch komprimierte Projekte aus Bambu Studio, OrcaSlicer und PrusaSlicer; Komponenten (auch in Unterdateien) und
   Transformationen werden angewandt, Negativvolumen (Minuskörper) abgezogen, Modifier- und Stützvolumen ignoriert, die Einheit beachtet; ist im Slicer der Vasenmodus aktiv, weist der Import darauf hin (der Hohlraum steckt dann nicht in der Form). Bei mehreren
   Objekten wählst du eines oder übernimmst alle zusammen.
 - **Vorlagen:** 8 sofort bearbeitbare Bauteile ohne Wartezeit (Startansicht oder Projektmenü).
 - **Dateien:** Projektformat v2 mit Verlauf (v1 wird weiter gelesen), automatische Sicherung, Export **STL** und **3MF** (mm),
   Übergabe an den Slicer (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura werden gefunden).
-- **Einstellungen:** Farbschema (wie System, hell, dunkel), CLI-Pfad, Modell, **Toleranzprofil**, Slicer.
+- **Einstellungen:** Farbschema (wie System, hell, dunkel), CLI-Pfad, Modell, **Drucker**, **Toleranzprofil**, Slicer.
+- **Drucker:** Bambu A1 mini, A1, P1S, P2S, X1C, H2S, H2D oder eigene Plattengröße, dazu die Düse. Das Modell steht dann auf
+  der echten Platte (10-mm-Raster); passt das Teil nicht, zeigt die Druckbarkeit „Passt nicht in den Druckraum“ (bzw. „nur
+  um 90° gedreht“ oder „nur schräg“), die Grundfläche wird rot umrandet und der Plattenrand durch das Teil gezeichnet.
+- **Druckbarkeit:** Befunde mit Stelle (dünnste Wand, Überhang, Brücke) lassen sich anklicken und werden im Modell markiert;
+  „Anzeige → Überhänge einfärben“ färbt alle Flächen über 45°. Decken von Bohrungen bis 8,5 mm und Brücken bis 10 mm gelten
+  als druckbar, längere Brücken werden mit Spannweite gemeldet.
+- **Bohrungsmaß aus einer Quelle:** Der vorbelegte Ø beim Einfügen ist Nennmaß plus Schraubenzugabe aus dem Toleranzprofil
+  (z. B. M3-Durchgang 3,0 + 0,3 = 3,3 mm); der Ausklapper nennt die Herkunft. Claude bekommt dasselbe Maß.
 - **Tastatur und Zugänglichkeit:** alle Symbolknöpfe mit Namen und Tooltip samt Kürzel, Dialoge mit Esc und Fokusfalle (Radix),
   Sprunglink „Zu den Maßen springen“, Übersicht der Kürzel mit `?`. Mindestfenster 1000 × 640.
+  **Größe der Oberfläche** 80–200 % mit Strg + Plus / Minus / 0, Strg + Mausrad oder in den Einstellungen (gemerkt); das Layout
+  bleibt ab 900 px Breite (bei 150 % also ab etwa 1350 px Fensterbreite) vollständig. Maßfelder sind Spinbuttons
+  (Bild auf/ab × 10, Strg+Pfeil × 0,1, Pos1/Ende = Grenzen; Klick auf „mm“ fokussiert das Feld). Werkzeugleisten haben einen
+  Tab-Stopp, Pfeiltasten wählen darin. Die fokussierte 3D-Ansicht dreht mit den Pfeiltasten um 15°, verschiebt mit Umschalt
+  und zoomt mit + / −. Fokus als 2-px-Umriss, Windows-Kontrastdesigns werden unterstützt, Klickziele mindestens 24 × 24 px.
+  Das Fenster startet passend zum Arbeitsbereich und merkt sich Größe, Position und Maximiert-Zustand.
+- **Verlauf im Detail:** Jeder Stand trägt seine Nummer (#4, passend zu „Stand 4“ beim Export). Ein Klick wählt einen
+  Eintrag und zeigt seine Aktionen; Pfeiltasten wechseln, Enter stellt den Stand wieder her. „Vorher zeigen“ vergleicht genau
+  diesen Schritt (Stand n−1 ↔ n), auch an älteren Einträgen; jede Änderung beendet den Vergleich. Die Tooltips von
+  Rückgängig/Wiederholen nennen den Schritt.
+- **Einfügen ohne Maus und Anordnungen:** Im Einfügen-Ausklapper Fläche wählen (z. B. „Oben – Platte, 80 × 50 mm“), Abstand
+  zur Flächenmitte eintippen, Enter. „Anordnung“: einzeln, gespiegelt (zwei Elemente, ein gemeinsamer Abstand), Reihe
+  (Anzahl, Abstand) oder Raster; das Modellformat hat dafür den Knoten `pattern`.
+- **Maßfelder:** Rechnen erst nach 300 ms Tipp-Pause bzw. bei Enter; Rechenausdrücke wie `50+2*0,5` werden als Zahl
+  übernommen. Ein geänderter oder mit Enter bestätigter Vorschlagswert gilt als angegeben. Lange Namen bekommen zwei Zeilen.
+- **Meldungen** stehen unten links über der Eingabezeile, höchstens drei. Meldungen mit Aktion (z. B. „Rückgängig“) bleiben,
+  bis du sie schließt oder weiterarbeitest; Bestätigungen verschwinden nach 5 s (pausiert, solange die Maus darauf ist).
+- **Fläche als Kontext:** Klick auf eine Fläche (Werkzeug Drehen) wählt sie; die Eingabezeile zeigt „Fläche: Oben „Lasche
+  rechts“, 12 × 16 mm, z = 3“, und Claude bekommt Lage, Normale und Größe mit („hier eine M4-Senkbohrung“).
+- **Verlauf:** ab 1360 px Breite offen, darunter zu; die eigene Wahl wird gemerkt. Er öffnet sich nicht von selbst; bei
+  geschlossenem Verlauf zeigt die Eingabezeile den Fortschritt. Unter 1200 px liegt er über dem Modell und schließt bei Klick
+  ins Modell, Esc oder Fokus in der Eingabezeile.
 
 ## Wie die App die Claude-Code-CLI verwendet
 
