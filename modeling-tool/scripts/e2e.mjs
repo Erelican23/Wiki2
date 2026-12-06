@@ -123,8 +123,9 @@ await page.keyboard.press('Escape');
 check('Schnitt lässt sich ausschalten', (await page.getByTestId('clipbar').count()) === 0);
 
 // 5) STL-Export = Vorschau
+check('Ohne Slicer ist die Primäraktion „3MF speichern“ (UX-043)', (await page.getByTestId('export-primary').innerText()).includes('3MF speichern'));
 const dlStl = page.waitForEvent('download');
-await page.getByTestId('export-primary').click();
+await page.keyboard.press('Control+Shift+E');
 const stlPath = join(out, 'export.stl');
 await (await dlStl).saveAs(stlPath);
 const buf = readFileSync(stlPath);
@@ -659,6 +660,72 @@ if (logDir) {
   check('Protokoll zeigt die letzten Anfragen mit Dauer und Versuchen (UX-050)', rows >= 3 && /2\s*$/m.test(await page.getByTestId('genlog').innerText()), `${rows} Zeilen`);
   await page.screenshot({ path: join(out, '17-einstellungen.png') });
   await page.getByRole('button', { name: 'Abbrechen' }).click();
+}
+
+// 18) Schritt 5: großes Netz, Druckerprofil, Bohrungsmaß aus dem Profil, Befunde im Modell
+{
+  // Kugel mit ca. 400 000 Dreiecken als binäre STL
+  const lat = 447, lon = 894, R = 20; const tri = [];
+  const P = (i, j) => { const t = Math.PI * i / lat, f = 2 * Math.PI * j / lon; return [R * Math.sin(t) * Math.cos(f), R * Math.sin(t) * Math.sin(f), R * Math.cos(t) + R]; };
+  let count = 0; for (let i = 0; i < lat; i++) count += (i > 0 ? lon : 0) + (i < lat - 1 ? lon : 0);
+  const big = Buffer.alloc(84 + count * 50); big.writeUInt32LE(count, 80); let o = 84;
+  const put = (a, b, c) => { for (const v of [a, b, c]) for (const x of v) { big.writeFloatLE(x, o + 12 + (o2++) * 4); } };
+  let o2 = 0;
+  for (let i = 0; i < lat; i++) for (let j = 0; j < lon; j++) {
+    const a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1);
+    if (i > 0) { o2 = 0; put(a, b, d); o += 50; }
+    if (i < lat - 1) { o2 = 0; put(b, c, d); o += 50; }
+  }
+  const bigPath = join(out, 'kugel-fein.stl'); writeFileSync(bigPath, big);
+  await page.keyboard.press('Control+n');
+  await page.getByTestId('start').waitFor();
+  const t0 = Date.now();
+  await importVia(bigPath);
+  await page.getByTestId('bigmesh').waitFor({ timeout: 60000 });
+  const bigText = await page.getByTestId('bigmesh').innerText();
+  check('Sehr feines Netz: Wahl statt Zeitüberschreitung (UX-007)', /Dreiecke/.test(bigText) && /vereinfacht/.test(bigText) && await page.getByTestId('big-simple').isVisible(), `${count} Dreiecke, ${Date.now() - t0} ms bis zur Frage`);
+  check('Import-Frage erwähnt weder „Änderung“ noch „Vorschau“', !/Änderung|Vorschau/.test(bigText));
+  await page.screenshot({ path: join(out, '18-grosses-netz.png') });
+  const t1 = Date.now();
+  await page.getByTestId('big-full').click();
+  await page.getByTestId('params').waitFor({ timeout: 60000 });
+  await page.getByTestId('computing').waitFor({ state: 'detached', timeout: 60000 }).catch(() => {});
+  const importMs = Date.now() - t1;
+  check('Unverändert importiert: Kugel 40 × 40 × 40 mm', (await dims()).includes('40 × 40 × 40 mm'), `${await dims()}, ${importMs} ms`);
+  const t2 = Date.now();
+  await field('groesseZ').fill('20'); await field('groesseZ').press('Enter');
+  await page.waitForFunction(() => document.querySelector('[data-testid="dims"] .val')?.textContent?.includes('20'), null, { timeout: 30000 });
+  check('Größe ändern am feinen Netz ohne CSG (UX-006)', (await dims()).includes('× 20 mm'), `${Date.now() - t2} ms im Browser (inkl. Eingabeverzögerung)`);
+
+  // Druckerprofil: echte Platte, Druckraum-Prüfung
+  await page.getByTestId('project-menu').click(); await page.getByTestId('menu-settings').click();
+  await page.getByTestId('settings-dialog').waitFor();
+  await page.getByTestId('printer-select').selectOption('a1mini');
+  await page.getByRole('checkbox', { name: /Claude nutzt diese Werte/ }).check();
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  await page.getByTestId('project-menu').click(); await page.getByTestId('menu-templates').click(); await page.locator('[data-template="montageplatte"]').first().click(); await page.getByTestId('params').waitFor(); await page.waitForTimeout(600);
+  for (const id of ['laenge', 'breite']) { await field(id).fill('250'); await field(id).press('Enter'); await page.waitForTimeout(300); }
+  await page.waitForTimeout(1200);
+  const ch = await page.getByTestId('checks').innerText();
+  check('A1 mini: zu großes Teil meldet den Druckraum (UX-008)', /Passt nicht in den Druckraum \(180 × 180 × 180 mm\)/.test(ch), ch.replace(/\n/g, ' | '));
+  await page.screenshot({ path: join(out, '18-druckraum.png') });
+  await page.evaluate(() => document.activeElement?.blur()); await page.waitForTimeout(900);
+  // Befund im Modell zeigen
+  const btn = page.locator('[data-check="wall"]').first();
+  if (await btn.count()) { await btn.click(); await page.waitForTimeout(300); }
+  check('Klick auf „Dünnste Stelle“ markiert die Stelle im Modell (UX-015)', (await btn.getAttribute('aria-pressed').catch(() => null)) === 'true');
+  await page.screenshot({ path: join(out, '18-befund.png') });
+  if (await btn.count()) await btn.click();
+  // Bohrungsmaß aus dem Profil (Standard-Zugabe 0,3)
+  await page.keyboard.press('i');
+  await page.getByTestId('palette').waitFor();
+  check('Einfügen: M3-Durchgang mit Profil-Zugabe 0,3 → Ø 3,3 mm mit Herkunft (UX-068)', (await page.getByTestId('insert-diameter').inputValue()) === '3,3' && /Zugabe aus den Einstellungen/.test(await page.getByTestId('palette').innerText()), await page.getByTestId('insert-diameter').inputValue());
+  await page.keyboard.press('Escape');
+  // Profil zurücksetzen
+  await page.getByTestId('project-menu').click(); await page.getByTestId('menu-settings').click();
+  await page.getByTestId('printer-select').selectOption('');
+  await page.getByRole('checkbox', { name: /Claude nutzt diese Werte/ }).uncheck();
+  await page.getByRole('button', { name: 'Speichern' }).click();
 }
 
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));

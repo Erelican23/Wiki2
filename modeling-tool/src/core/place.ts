@@ -7,7 +7,7 @@
  * Auf importierten Netzen gibt es keine Formel: dort werden feste Koordinaten gespeichert.
  */
 import { evalValue, formatGermanNumber, type Value } from './expr';
-import { HOLE_TABLE, holeDefaultDiameter, holeMaxDiameter } from './holes';
+import { HOLE_TABLE, holeDefaultDiameter, holeMaxDiameter, type HoleProfile } from './holes';
 import { HOLE_STANDARDS, validateModelDoc, type GeoNode, type HoleDirection, type HoleKind, type HoleStandard, type ModelDoc, type Param } from './model';
 
 export type ElementKind = 'hole' | 'rundloch' | 'langloch' | 'tasche' | 'zapfen';
@@ -178,7 +178,7 @@ const snap = (v: number, step = 0.5) => Math.round(v / step) * step;
 export interface PlaceResult { model: ModelDoc; values: Record<string, number>; group: string; newIds: string[]; message: string }
 
 /** Fügt ein Element an der Trefferstelle ein. Liefert das neue Modell oder eine Fehlermeldung. */
-export function placeElement(doc: ModelDoc, values: Record<string, number>, scope: Record<string, number>, hit: DropHit, spec: ElementSpec, standard: HoleStandard = 'M3'): PlaceResult | { error: string } {
+export function placeElement(doc: ModelDoc, values: Record<string, number>, scope: Record<string, number>, hit: DropHit, spec: ElementSpec, standard: HoleStandard = 'M3', profile?: HoleProfile | null): PlaceResult | { error: string } {
   const face = findFace(doc, scope, hit);
   if ('error' in face) return face;
   const ids = new Set([...doc.parameters.map((p) => p.id), ...(doc.derived ?? []).map((d) => d.id)]);
@@ -197,7 +197,7 @@ export function placeElement(doc: ModelDoc, values: Record<string, number>, scop
   const isMesh = face.owner === 'mesh';
   // Platzbedarf des Elements (Radius) für die Grenzen
   const spec0 = HOLE_TABLE[std];
-  const normD = holeDefaultDiameter(std, holeKind);
+  const normD = holeDefaultDiameter(std, holeKind, profile);
   const maxD0 = holeMaxDiameter(std, holeKind);
   if (spec.kind === 'hole' && spec.diameter !== undefined && (!(spec.diameter > 0) || (maxD0 !== undefined && spec.diameter > maxD0))) {
     return { error: maxD0 !== undefined ? `Der Bohrungsdurchmesser muss zwischen 0,5 und ${formatGermanNumber(maxD0, 1)} mm liegen, damit der Kopf bzw. die Mutter größer bleibt.` : 'Der Bohrungsdurchmesser muss größer als 0 sein.' };

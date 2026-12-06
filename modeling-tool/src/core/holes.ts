@@ -4,7 +4,7 @@
  * Muttern nach ISO 4032, Einschmelzgewinde nach gängigen Herstellerangaben (z. B. M3: Ø 4,0 × 5,7 mm).
  * Taschen für Köpfe und Muttern haben bereits Druckzugabe.
  */
-import type { HoleKind, HoleStandard } from './model';
+import type { GeoNode, HoleKind, HoleStandard, ModelDoc } from './model';
 
 export interface HoleSpec { clearance: number; tap: number; csHead: number; cbHead: number; cbDepth: number; nutFlats: number; nutHeight: number; insertD: number; insertL: number }
 
@@ -20,10 +20,35 @@ export const HOLE_TABLE: Record<HoleStandard, HoleSpec> = {
 /** Spiel für Muttertaschen (Schlüsselweite und Höhe) */
 export const NUT_PLAY = 0.3;
 
-/** Normdurchmesser des Schafts einer Bohrungsart (vor einer eigenen Angabe). */
-export function holeDefaultDiameter(std: HoleStandard, kind: HoleKind): number {
+/** Nenndurchmesser der Schraube */
+export const NOMINAL: Record<HoleStandard, number> = { M2: 2, 'M2.5': 2.5, M3: 3, M4: 4, M5: 5, M6: 6, M8: 8 };
+/** Zugabe für Schraubenlöcher aus dem Toleranzprofil der Einstellungen */
+export interface HoleProfile { screw: number }
+const usesClearance = (kind: HoleKind) => kind !== 'kernloch' && kind !== 'einschmelz';
+
+/**
+ * Schaftdurchmesser einer Bohrungsart, eine Quelle für Einfügen und Claude (UX-068):
+ * mit Toleranzprofil Nenndurchmesser + Zugabe, sonst ISO 273 „mittel“. Kernloch und Einschmelzmutter bleiben Tabellenwerte.
+ */
+export function holeDefaultDiameter(std: HoleStandard, kind: HoleKind, profile?: HoleProfile | null): number {
   const s = HOLE_TABLE[std];
-  return kind === 'kernloch' ? s.tap : kind === 'einschmelz' ? s.insertD : s.clearance;
+  if (!usesClearance(kind)) return kind === 'kernloch' ? s.tap : s.insertD;
+  return profile ? Math.round((NOMINAL[std] + profile.screw) * 100) / 100 : s.clearance;
+}
+/** Woher der Wert kommt, für den Hinweis beim Einfügen */
+export function holeDiameterSource(std: HoleStandard, kind: HoleKind, profile?: HoleProfile | null): string {
+  if (kind === 'kernloch') return `Kernloch ${std} zum direkten Einschrauben`;
+  if (kind === 'einschmelz') return `Herstellerangabe für Einschmelzmuttern ${std}`;
+  return profile ? `${std} + ${profile.screw.toLocaleString('de-DE')} mm Zugabe aus den Einstellungen` : `Norm ${std} (ISO 273 mittel)`;
+}
+/** Normbohrungen ohne eigenen Durchmesser bekommen den Wert aus dem Profil, damit Claude und Einfügen gleich bohren */
+export function applyHoleProfile(doc: ModelDoc, profile: HoleProfile | null | undefined): ModelDoc {
+  if (!profile) return doc;
+  const walk = (n: GeoNode): GeoNode => {
+    if (n.type === 'hole') return n.diameter === undefined && usesClearance(n.kind) ? { ...n, diameter: holeDefaultDiameter(n.standard, n.kind, profile) } : n;
+    return 'children' in n ? { ...n, children: n.children.map(walk) } as GeoNode : n;
+  };
+  return { ...doc, geometry: walk(doc.geometry) };
 }
 /** Größter sinnvoller Schaftdurchmesser (kleiner als Kopf bzw. Muttertasche). */
 export function holeMaxDiameter(std: HoleStandard, kind: HoleKind): number | undefined {

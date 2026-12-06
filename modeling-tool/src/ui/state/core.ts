@@ -49,11 +49,21 @@ export function scheduleChecks() {
   window.clearTimeout(checksTimer);
   checksTimer = window.setTimeout(() => {
     const s = get().shown; if (!s) return;
-    const nozzle = get().settings.tolerances?.nozzle ?? 0.4;
-    set({ checks: runChecks(s.triangles, s.result.bodies, s.result.bbox.min[2], { minWall: Math.max(0.4, nozzle * 2), overhangAngle: 45 }) });
+    const st = get().settings;
+    const nozzle = st.printer?.nozzle ?? st.tolerances?.nozzle ?? 0.4;
+    set({ checks: runChecks(s.triangles, s.result.bodies, s.result.bbox.min[2], { minWall: Math.max(0.4, nozzle * 2), overhangAngle: 45, bed: st.printer?.bed ?? null, size: s.result.bbox.size }) });
   }, 250);
 }
 
+let fitBase = 0;
+/** Kamera neu einpassen, wenn das Teil über das 1,5-Fache des zuletzt eingepassten Ausschnitts wächst
+ *  (z. B. Länge 80 → 250 mm). Sonst steht die Kamera im Teil und der Ausschnitt zeigt nur eine graue Fläche. */
+export function fitIfOutgrown(size: ArrayLike<number>, force = false) {
+  const big = Math.max(size[0], size[1], size[2]);
+  if (!force && big <= fitBase * 1.5) return;
+  fitBase = big;
+  set((s) => ({ fitKey: s.fitKey + 1 }));
+}
 /** Zeigt einen Zustand an. Liefert Fehler, wenn er sich nicht berechnen lässt (dann bleibt alles, wie es war). */
 export async function show(snap: H.Snap | null, opts: { fit?: boolean; assets?: Assets } = {}): Promise<string[] | null> {
   const id = ++reqId;
@@ -64,7 +74,8 @@ export async function show(snap: H.Snap | null, opts: { fit?: boolean; assets?: 
   const r = await computeFor(snap.model, snap.values, opts.assets ?? get().assets);
   if (!r.ok) return r.errors;
   if (id !== reqId) return null;
-  set((s) => ({ shown: { model: snap.model, values: snap.values, result: r, triangles: r.triangles }, draft: null, unreadable: [], paramErrors: [], fitKey: opts.fit ? s.fitKey + 1 : s.fitKey }));
+  set({ shown: { model: snap.model, values: snap.values, result: r, triangles: r.triangles }, draft: null, unreadable: [], paramErrors: [] });
+  fitIfOutgrown(r.bbox.size, opts.fit);
   scheduleChecks();
   return null;
 }

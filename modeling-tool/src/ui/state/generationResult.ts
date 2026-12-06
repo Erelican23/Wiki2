@@ -1,7 +1,7 @@
 /** Ergebnis einer Generierung einordnen: Maße aus der Wartezeit, Einpassen, Angebote (UX-066). */
 import * as H from '../../core/history';
 import { get, set } from './store';
-import { commit, notify, show } from './core';
+import { commit, fitIfOutgrown, notify, show } from './core';
 import { startFresh } from './document';
 import { reapplyEdits } from './genMachine';
 
@@ -21,7 +21,7 @@ export function fitIfGrown(before?: [number, number, number] | number[]) {
   const after = get().shown?.result.bbox.size;
   if (!before || !after) return;
   const k = Math.max(...after.map((a, i) => Math.abs(a - before[i]) / Math.max(1, before[i])));
-  if (k > 0.3) set((s) => ({ fitKey: s.fitKey + 1 }));
+  if (k > 0.3) fitIfOutgrown(after, true);
 }
 
 /** Angebot annehmen: als neues Bauteil öffnen */

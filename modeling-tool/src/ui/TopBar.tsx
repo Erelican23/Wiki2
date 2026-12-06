@@ -25,11 +25,10 @@ export function TopBar() {
   const slicerPath = useApp((s) => s.settings.slicerPath);
   const [slicer, setSlicer] = useState<string | null>(null);
   useEffect(() => { void A.slicerName().then(setSlicer); }, [slicerPath]);
-  const last = (() => { try { return localStorage.getItem('dk.lastExport'); } catch { return null; } })();
-  // Primäraktion: Slicer, wenn vorhanden und nicht zuletzt bewusst STL/3MF gewählt
-  const primary: 'slicer' | 'stl' | '3mf' = isDesktop && slicer && last !== 'stl' && last !== '3mf' ? 'slicer' : last === '3mf' ? '3mf' : 'stl';
-  const primaryLabel = primary === 'slicer' ? `An ${A.prettySlicer(slicer!)}` : primary === '3mf' ? '3MF exportieren' : 'STL exportieren';
-  const runPrimary = () => (primary === 'slicer' ? A.sendToSlicer() : primary === '3mf' ? A.export3mf() : A.exportStl());
+  // Feste Primäraktion (UX-043): mit Slicer „An <Slicer>“, sonst „3MF speichern“ (enthält die Einheit). Strg+E löst sie aus.
+  const primary: 'slicer' | '3mf' = isDesktop && slicer ? 'slicer' : '3mf';
+  const primaryLabel = primary === 'slicer' ? `An ${A.prettySlicer(slicer!)}` : '3MF speichern';
+  const runPrimary = A.runPrimaryExport;
 
   return (
     <header className="topbar">
@@ -77,9 +76,9 @@ export function TopBar() {
           </Menu.Trigger>
           <Menu.Portal>
             <Menu.Content className="menu" align="end" sideOffset={4} data-testid="export-menu">
-              {isDesktop && <Menu.Item className="mi" onSelect={() => { try { localStorage.setItem('dk.lastExport', 'slicer'); } catch { /* */ } void A.sendToSlicer(); }}><Icon name="printer" />{slicer ? `An ${A.prettySlicer(slicer)} senden` : 'Mit Standardprogramm öffnen (3MF)'}</Menu.Item>}
-              <Menu.Item className="mi" onSelect={() => void A.exportStl()}><Icon name="down" />STL speichern<kbd>Strg+E</kbd></Menu.Item>
-              <Menu.Item className="mi" onSelect={() => void A.export3mf()}><Icon name="down" />3MF speichern<span className="mmeta">mit Einheit mm</span></Menu.Item>
+              {isDesktop && <Menu.Item className="mi" onSelect={() => void A.sendToSlicer()}><Icon name="printer" />{slicer ? `An ${A.prettySlicer(slicer)} senden` : 'Mit Standardprogramm öffnen (3MF)'}{primary === 'slicer' && <kbd>Strg+E</kbd>}</Menu.Item>}
+              <Menu.Item className="mi" onSelect={() => void A.export3mf()} data-testid="menu-3mf"><Icon name="down" />3MF speichern<span className="mmeta">mit Einheit mm</span>{primary === '3mf' && <kbd>Strg+E</kbd>}</Menu.Item>
+              <Menu.Item className="mi" onSelect={() => void A.exportStl()} data-testid="menu-stl"><Icon name="down" />STL speichern<kbd>Strg+Umschalt+E</kbd></Menu.Item>
             </Menu.Content>
           </Menu.Portal>
         </Menu.Root>

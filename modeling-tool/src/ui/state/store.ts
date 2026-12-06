@@ -80,7 +80,9 @@ export interface AppState {
   clip: { axis: 'x' | 'y' | 'z'; pos: number; flip: boolean };
   measurement: Measurement | null;
   compare: { triangles: Float32Array; label: string } | null;
-  display: { dims: boolean; edges: boolean; grid: boolean };
+  display: { dims: boolean; edges: boolean; grid: boolean; overhangs: boolean };
+  /** Angeklickter Druckbarkeitsbefund, im Modell markiert (UX-015) */
+  focusCheck: string | null;
   view: ViewName;
   fitKey: number;
   checks: PrintCheck[] | null;
@@ -92,6 +94,8 @@ export interface AppState {
   historyOpen: boolean;
   inspectorOpen: boolean;
   dialog: Dialog;
+  /** Sehr großes Netz beim Import: vereinfachen oder unverändert übernehmen (UX-007) */
+  bigImport: { file: string; name: string; format: 'stl' | 'obj' | 'step' | '3mf'; tris: Float32Array; count: number; simple: { triangles: Float32Array; count: number; deviation: number }; skipped: string[]; warnings: string[] } | null;
   pick3mf: { file: string; objects: ThreeMfObject[]; skipped: string[]; warnings: string[] } | null;
   notice: Notice | null;
   cli: CliStatus | null | undefined;
@@ -107,9 +111,9 @@ export const initialState = (): AppState => ({
   title: 'Neues Bauteil', projectPath: null, fileSnapshot: null, saveState: 'leer', savedAt: null, library: null, trash: null, restoring: false, autosaveError: null, online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
   busy: null, question: null, qAnswers: [], genSteps: [], image: null, newPartHint: null, prompt: '', ratioLock: true,
   tool: 'orbit', insert: { item: 'durchgang', standard: 'M3', diameter: null }, clip: { axis: 'x', pos: 0.5, flip: false }, measurement: null, compare: null,
-  display: { dims: true, edges: true, grid: true }, view: 'iso', fitKey: 0, checks: null, highlight: [], focusGroup: null, computing: false, importing: null,
+  display: { dims: true, edges: true, grid: true, overhangs: false }, focusCheck: null, view: 'iso', fitKey: 0, checks: null, highlight: [], focusGroup: null, computing: false, importing: null,
   historyOpen: readPref('dk.historyOpen', typeof window !== 'undefined' ? window.innerWidth >= 1440 : true), inspectorOpen: true,
-  dialog: null, pick3mf: null, notice: null, cli: undefined, settings: {}, dark: false,
+  dialog: null, bigImport: null, pick3mf: null, notice: null, cli: undefined, settings: {}, dark: false,
 });
 
 let state: AppState = initialState();

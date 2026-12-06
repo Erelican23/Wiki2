@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import templates from '../templates/templates.json';
-import { evaluateModel, triangulate } from '../core/geometry';
+import { evaluateModel, resultTriangles } from '../core/geometry';
 import { defaultValues, type ModelDoc } from '../core/model';
 import { Busy, ErrorActions, TechDetails } from './HistoryPanel';
 import { Capabilities, QuestionForm } from './Question';
@@ -29,7 +29,7 @@ export function useTemplateThumbs() {
       const t = TEMPLATES[i++]; if (!t) return;
       if (!thumbCache.has(t.id)) {
         const r = evaluateModel(t.model, defaultValues(t.model));
-        if (r.ok) { thumbCache.set(t.id, renderThumb(triangulate(r.geom))); setThumbs(Object.fromEntries(thumbCache)); }
+        if (r.ok) { thumbCache.set(t.id, renderThumb(resultTriangles(r))); setThumbs(Object.fromEntries(thumbCache)); }
       }
       window.setTimeout(next, 0);
     };

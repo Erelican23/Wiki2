@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 // Geometrie-Berechnung für Modelle mit importierten Netzen: läuft im Hintergrund, damit die Oberfläche
 // bei großen Netzen bedienbar bleibt; die App bricht nach einem Zeitlimit ab.
-import { evaluateModel, triangulate, type MeshStore } from '../core/geometry';
+import { evaluateModel, resultTriangles, type MeshStore } from '../core/geometry';
 import type { ModelDoc } from '../core/model';
 
 const meshes: MeshStore = {};
@@ -13,8 +13,8 @@ self.onmessage = (e: MessageEvent<Msg>) => {
   try {
     const r = evaluateModel(m.doc, m.values, meshes);
     if (!r.ok) { self.postMessage({ id: m.id, ok: false, errors: r.errors }); return; }
-    const triangles = triangulate(r.geom);
-    const { geom: _g, ...rest } = r; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const triangles = resultTriangles(r);
+    const { geom: _g, triangles: _t, ...rest } = r; // eslint-disable-line @typescript-eslint/no-unused-vars
     (self as unknown as Worker).postMessage({ id: m.id, ...rest, triangles }, [triangles.buffer]);
   } catch (err) {
     self.postMessage({ id: m.id, ok: false, errors: [`Geometrie konnte nicht berechnet werden: ${(err as Error).message}`] });

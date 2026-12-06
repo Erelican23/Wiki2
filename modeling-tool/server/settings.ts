@@ -12,6 +12,8 @@ export interface Settings {
   theme?: 'hell' | 'dunkel' | null;
   /** Prompttexte ins Generierungsprotokoll schreiben (Standard: nein, nur Länge) */
   logPrompts?: boolean;
+  /** Drucker mit Druckraum und Düse (UX-008) */
+  printer?: { id: string; bed: [number, number, number]; nozzle: number } | null;
 }
 
 const file = () => process.env.DRUCKTEIL_SETTINGS || join(homedir(), '.druckteil-konstrukteur', 'settings.json');
@@ -22,7 +24,11 @@ export const closedDir = () => join(dirname(file()), 'geschlossen');
 export const DEFAULT_TOLERANCES = { fit: 0.2, loose: 0.4, screw: 0.3, nozzle: 0.4 };
 
 export function loadSettings(): Settings {
-  try { return JSON.parse(readFileSync(file(), 'utf8')); } catch { return {}; }
+  let s: Settings;
+  try { s = JSON.parse(readFileSync(file(), 'utf8')); } catch { return {}; }
+  // Eine Quelle für die Düse: das Druckerprofil (UX-008, UX-068)
+  if (s.printer && s.tolerances) s.tolerances = { ...s.tolerances, nozzle: s.printer.nozzle };
+  return s;
 }
 export function saveSettings(s: Settings): Settings {
   const t = s.tolerances;
@@ -33,6 +39,8 @@ export function saveSettings(s: Settings): Settings {
     slicerPath: s.slicerPath?.trim() || null,
     theme: s.theme === 'dunkel' || s.theme === 'hell' ? s.theme : null,
     logPrompts: s.logPrompts === true,
+    printer: s.printer && typeof s.printer.id === 'string' && Array.isArray(s.printer.bed) && s.printer.bed.length === 3 && s.printer.bed.every((x) => typeof x === 'number' && x > 0 && x < 5000) && typeof s.printer.nozzle === 'number' && s.printer.nozzle > 0 && s.printer.nozzle < 3
+      ? { id: s.printer.id.slice(0, 40), bed: s.printer.bed, nozzle: s.printer.nozzle } : null,
   };
   mkdirSync(dirname(file()), { recursive: true });
   writeFileSync(file(), JSON.stringify(clean, null, 2));

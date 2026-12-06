@@ -4,7 +4,7 @@ import { meshSizeParams } from '../../core/importers';
 import { type ModelDoc } from '../../core/model';
 import { usesMesh } from '../geomClient';
 import { get, set } from './store';
-import { commit, computeFor, currentModel, currentSnap, currentValues, fmt1, isLatestReq, nextReq, scheduleChecks } from './core';
+import { commit, computeFor, currentModel, currentSnap, currentValues, fmt1, fitIfOutgrown, isLatestReq, nextReq, scheduleChecks } from './core';
 
 // ---------- Maße ----------
 let editTimer: number | undefined;
@@ -44,6 +44,7 @@ export function editParam(id: string, v: number | null) {
       history: H.pushState(st.history, { kind: 'edit', title: prop ? `${p!.label} ${fmt1(values[id])} ${p!.unit}, proportional` : changed.length === 1 && p ? `${p.label} ${fmt1(values[id])} ${p.unit}` : `${changed.length} Maße geändert`, detail: prop ? changed.map((x) => `${x.label} ${fmt1(values[x.id])}`).join(' · ') + ' mm' : p ? `${p.label}: ${fmt1(cur.values[id] ?? p.value)} → ${fmt1(values[id])} ${p.unit}` : undefined, paramId: id, snap: snap2 }, { coalesceMs: 1500 }),
     }));
     scheduleChecks();
+    fitIfOutgrown(r.bbox.size);
     if (before) {
       const moved = r.derived.filter((d) => Math.abs((before.result.scope[d.id] ?? NaN) - d.value) > 1e-9).map((d) => d.id);
       if (moved.length) { set({ highlight: moved }); window.setTimeout(() => set({ highlight: [] }), 1200); }

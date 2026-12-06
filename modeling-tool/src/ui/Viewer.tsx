@@ -6,8 +6,8 @@ import { formatGermanNumber } from '../core/expr';
 
 /** Farben der 3D-Ansicht (passend zu den Design-Tokens) */
 const COL = {
-  light: { model: '#c3cad2', stale: '#e3e5e8', edges: '#2b3540', grid1: '#c4cad1', grid2: '#dfe2e6', dim: '#c2410c', ok: '#00707a', bad: '#b42318' },
-  dark: { model: '#8d99a6', stale: '#4a525c', edges: '#0d1013', grid1: '#3b4249', grid2: '#2b3036', dim: '#ff8a4c', ok: '#3fb3bd', bad: '#ff7b6e' },
+  light: { model: '#c3cad2', stale: '#e3e5e8', edges: '#2b3540', grid1: '#c4cad1', grid2: '#dfe2e6', dim: '#c2410c', ok: '#00707a', bad: '#b42318', warn: '#e0a800' },
+  dark: { model: '#8d99a6', stale: '#4a525c', edges: '#0d1013', grid1: '#3b4249', grid2: '#2b3036', dim: '#ff8a4c', ok: '#3fb3bd', bad: '#ff7b6e', warn: '#f0c040' },
 };
 
 const HALF = 100;
@@ -33,6 +33,12 @@ export interface ViewerProps {
   /** Element-Platzierung: per Drag & Drop (immer) oder Klick, wenn ein Element ausgewählt ist */
   placing?: string | null;
   onPlace?: (hit: PlaceHit, itemId: string) => void;
+  /** Druckplatte des gewählten Druckers (X × Y in mm) und ob das Teil passt (UX-008) */
+  bed?: [number, number, number] | null;
+  fits?: boolean;
+  /** Druckbarkeitsbefunde im Modell (UX-015): eingefärbte Dreiecke und Markierung einer Stelle */
+  marks?: Float32Array | null;
+  pin?: [number, number, number] | null;
 }
 export const DRAG_MIME = 'application/x-druckteil-element';
 export interface PlaceHit { point: [number, number, number]; normal: [number, number, number]; thickness?: number }
@@ -41,10 +47,11 @@ export interface Measurement { a: [number, number, number]; b: [number, number, 
 interface Ctx {
   renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.OrthographicCamera; controls: OrbitControls;
   mesh: THREE.Mesh; back: THREE.Mesh; ghost: THREE.Mesh; ghostEdges: THREE.LineSegments; edges: THREE.LineSegments; grid: THREE.Group; dims: THREE.Group; meas: THREE.Group; plane: THREE.Plane; render: () => void;
+  marks: THREE.Mesh; pin: THREE.Group;
 }
 
 export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(props, ref) {
-  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip, measure, onMeasure, placing, onPlace } = props;
+  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip, measure, onMeasure, placing, onPlace, bed, fits, marks, pin } = props;
   const measLabel = useRef<HTMLSpanElement>(null);
   const measPts = useRef<THREE.Vector3[]>([]);
   const measureRef = useRef({ on: false, cb: onMeasure });
@@ -85,7 +92,10 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     const grid = new THREE.Group();
     const dims = new THREE.Group();
     const meas = new THREE.Group(); meas.renderOrder = 10;
-    scene.add(grid, mesh, back, edges, ghost, ghostEdges, dims, meas);
+    const marks = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: COL.light.warn, transparent: true, opacity: 0.75, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, side: THREE.DoubleSide }));
+    marks.renderOrder = 4;
+    const pinG = new THREE.Group(); pinG.renderOrder = 11;
+    scene.add(grid, mesh, back, edges, ghost, ghostEdges, dims, meas, marks, pinG);
     const render = () => {
       renderer.render(scene, camera);
       const w = el.clientWidth, h = el.clientHeight;
@@ -112,7 +122,7 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
-    ctx.current = { renderer, scene, camera, controls, mesh, back, ghost, ghostEdges, edges, grid, dims, meas, plane, render };
+    ctx.current = { renderer, scene, camera, controls, mesh, back, ghost, ghostEdges, edges, grid, dims, meas, plane, render, marks, pin: pinG };
 
     // Messen: Klick ohne Ziehen wählt einen Punkt; Ecken in der Nähe rasten ein
     let down: { x: number; y: number } | null = null;
@@ -258,10 +268,10 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     (c.back.material as THREE.MeshBasicMaterial).color.set(k.dim);
     c.edges.visible = showEdges;
     c.grid.visible = showGrid;
-    rebuildGrid(c.grid, boxRef.current, dark);
+    rebuildGrid(c.grid, boxRef.current, dark, bed ?? null, fits !== false, bbox);
     rebuildDims(c.dims, labels.current!, labelPos, bbox, showDims, k.dim);
     c.render();
-  }, [stale, dark, showEdges, showGrid, showDims, bbox, triangles]);
+  }, [stale, dark, showEdges, showGrid, showDims, bbox, triangles, bed, fits]);
 
   useEffect(() => {
     const c = ctx.current; if (!c) return;
@@ -272,6 +282,29 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     c.ghostEdges.geometry = edgeGeometry(ghost ?? null);
     c.render();
   }, [ghost]);
+
+  // Befunde: Flächen einfärben, Stelle markieren (Kugel mit Stiel)
+  useEffect(() => {
+    const c = ctx.current; if (!c) return;
+    const k = dark ? COL.dark : COL.light;
+    c.marks.geometry.dispose();
+    const g = new THREE.BufferGeometry();
+    if (marks && marks.length) g.setAttribute('position', new THREE.BufferAttribute(marks, 3));
+    c.marks.geometry = g;
+    (c.marks.material as THREE.MeshBasicMaterial).color.set(k.warn);
+    c.pin.children.forEach((o) => (o as THREE.Mesh).geometry?.dispose());
+    c.pin.clear();
+    if (pin && bbox) {
+      const diag = Math.hypot(bbox.max[0] - bbox.min[0], bbox.max[1] - bbox.min[1], bbox.max[2] - bbox.min[2]);
+      const r = Math.max(0.5, diag * 0.018);
+      const mat = new THREE.MeshBasicMaterial({ color: k.bad, depthTest: false });
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mat);
+      ball.position.set(pin[0], pin[1], pin[2] + r * 3);
+      const stem = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...pin), ball.position.clone()]), new THREE.LineBasicMaterial({ color: k.bad, depthTest: false }));
+      c.pin.add(stem, ball);
+    }
+    c.render();
+  }, [marks, pin, dark, bbox]);
 
   useEffect(() => {
     const c = ctx.current; if (!c) return;
@@ -321,13 +354,35 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
   );
 });
 
-function rebuildGrid(group: THREE.Group, box: THREE.Box3, dark: boolean) {
+function rebuildGrid(group: THREE.Group, box: THREE.Box3, dark: boolean, bed: [number, number, number] | null, fits: boolean, bbox: ViewerProps['bbox']) {
   group.children.forEach((o) => (o as THREE.LineSegments).geometry?.dispose());
   group.clear();
+  const k = dark ? COL.dark : COL.light;
+  const rect = (w: number, h: number, cx: number, cy: number, color: string, z = 0.02) => {
+    const g = new THREE.BufferGeometry().setFromPoints([[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([x, y]) => new THREE.Vector3(cx + (x * w) / 2, cy + (y * h) / 2, z)));
+    return new THREE.Line(g, new THREE.LineBasicMaterial({ color }));
+  };
+  if (bed) {
+    // Echte Plattengröße mit 10-mm-Raster und Rand; passt das Teil nicht, rote Umrandung seiner Grundfläche
+    const step = 10;
+    const pts: number[] = [];
+    for (let x = -bed[0] / 2; x <= bed[0] / 2 + 1e-6; x += step) pts.push(x, -bed[1] / 2, 0, x, bed[1] / 2, 0);
+    for (let y = -bed[1] / 2; y <= bed[1] / 2 + 1e-6; y += step) pts.push(-bed[0] / 2, y, 0, bed[0] / 2, y, 0);
+    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)), new THREE.LineBasicMaterial({ color: k.grid2 }));
+    group.add(lines, rect(bed[0], bed[1], 0, 0, k.grid1));
+    if (!fits && bbox) {
+      group.add(rect(bbox.max[0] - bbox.min[0], bbox.max[1] - bbox.min[1], (bbox.max[0] + bbox.min[0]) / 2, (bbox.max[1] + bbox.min[1]) / 2, k.bad, 0.05));
+      // Das zu große Teil verdeckt die Platte; ihr Rand wird deshalb durch das Teil hindurch gezeichnet
+      const edge = rect(bed[0], bed[1], 0, 0, k.bad);
+      const m = edge.material as THREE.LineBasicMaterial; m.depthTest = false; m.transparent = true; m.opacity = 0.85;
+      edge.renderOrder = 10;
+      group.add(edge);
+    }
+    return;
+  }
   const span = box.isEmpty() ? 100 : Math.max(box.max.x - box.min.x, box.max.y - box.min.y) * 1.8;
   const step = span > 400 ? 50 : span > 120 ? 10 : 5;
   const size = Math.max(Math.ceil(span / step / 2) * step * 2, 40);
-  const k = dark ? COL.dark : COL.light;
   const g = new THREE.GridHelper(size, size / step, k.grid1, k.grid2);
   g.rotation.x = Math.PI / 2;
   group.add(g);

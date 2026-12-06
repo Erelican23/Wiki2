@@ -173,3 +173,13 @@ describe('Generierung', () => {
     expect(S.get().history.entries.at(-1)!.kind).toBe('ai');
   });
 });
+
+describe('Übergabe an den Slicer (UX-031)', () => {
+  it('zwei Übergaben hintereinander ergeben zwei Dateinamen', () => {
+    const t = new Date(2026, 11, 6, 9, 5, 7);
+    const a = A.handoffName('Halter', 3, t), b = A.handoffName('Halter', 3, t);
+    expect(a).toBe('halter-stand3-090507.3mf');
+    expect(b).not.toBe(a);
+  });
+});
+

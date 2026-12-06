@@ -59,8 +59,9 @@ Aufbau „Werkbank“: Kopfzeile oben, **Verlauf** links (einklappbar), **Modell
 Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippen, öffnen, importieren, zuletzt bearbeitet).
 
 - **Kopfzeile:** Projektmenü (Neues Bauteil, Vorlage, Bibliothek, Datei öffnen, Import, Speichern, Als Datei exportieren,
-  Papierkorb, Tastenkürzel, Einstellungen), Titel mit Speicherstand („Gespeichert · HH:MM“), Rückgängig/Wiederholen, eine Primäraktion „An &lt;Slicer&gt;“ (ohne Slicer: „STL exportieren“; das zuletzt
-  gewählte Format wird Standard) mit Menü für STL und 3MF.
+  Papierkorb, Tastenkürzel, Einstellungen), Titel mit Speicherstand („Gespeichert · HH:MM“), Rückgängig/Wiederholen, eine feste Primäraktion „An &lt;Slicer&gt;“ (ohne Slicer: „3MF speichern“, Strg+E) mit Menü für 3MF und STL
+  (Strg+Umschalt+E). Die Übergabe an den Slicer nutzt je Aufruf einen eigenen Dateinamen; läuft der Slicer schon, bietet die
+  Meldung „Im Explorer zeigen“ an. Bei der ersten Übergabe weist ein einmaliger Hinweis auf die Rückfrage von Bambu Studio hin.
 - **Verlauf (links):** eine Zeitleiste für alles: Erzeugen, KI-Änderungen mit Änderungsliste, Maßänderungen (schnelle Änderungen
   am selben Maß werden zusammengefasst), Elemente, Importe, Exporte („STL exportiert, Stand 4 · 81,6 × 70 × 23 mm“), Rückfragen
   mit Antwort-Schaltflächen und Fehler mit aufklappbaren Details. „Zurück zu hier“ stellt einen Stand wieder her (selbst
@@ -107,14 +108,26 @@ Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippe
   mit, „einzeln“ verzerrt gezielt. Der Maßstab in % steht unter „Abgeleitet“. Ältere Projekte mit Prozent-Skalierung werden
   beim Öffnen umgestellt. Drehung um X/Y/Z bleibt als Parameter. Bohrungen/Anbauten per Drag & Drop (feste Koordinaten) oder per Prompt; Claude bekommt nur die Kenndaten
   (Hüllbox, Dreiecke), nicht das Netz. Das Netz wird in der Projektdatei eingebettet. Modelle mit Netz rechnen in einem Web Worker
-  mit 30 s Zeitlimit; bei Überschreitung bleibt der letzte gültige Stand stehen.
+  mit 30 s Zeitlimit; bei Überschreitung bleibt der letzte gültige Stand stehen. Größe und Drehung eines Netzes ohne Bohrungen
+  rechnet MorphSmith direkt als Matrix (ohne CSG): Ändern der Größe an einem Netz mit 800 000 Dreiecken dauert damit etwa
+  eine halbe Sekunde statt über einer Minute. Ab 300 000 Dreiecken fragt der Import, ob das Netz unverändert oder auf etwa
+  200 000 Dreiecke vereinfacht übernommen wird (mit Angabe der größten Abweichung in mm); über 3 Millionen lehnt er ab.
+  Über 200 000 Dreiecken zeigt die Vorschau keine Kantenlinien.
   3MF: auch komprimierte Projekte aus Bambu Studio, OrcaSlicer und PrusaSlicer; Komponenten (auch in Unterdateien) und
   Transformationen werden angewandt, Negativvolumen (Minuskörper) abgezogen, Modifier- und Stützvolumen ignoriert, die Einheit beachtet; ist im Slicer der Vasenmodus aktiv, weist der Import darauf hin (der Hohlraum steckt dann nicht in der Form). Bei mehreren
   Objekten wählst du eines oder übernimmst alle zusammen.
 - **Vorlagen:** 8 sofort bearbeitbare Bauteile ohne Wartezeit (Startansicht oder Projektmenü).
 - **Dateien:** Projektformat v2 mit Verlauf (v1 wird weiter gelesen), automatische Sicherung, Export **STL** und **3MF** (mm),
   Übergabe an den Slicer (Bambu Studio, OrcaSlicer, PrusaSlicer, Cura werden gefunden).
-- **Einstellungen:** Farbschema (wie System, hell, dunkel), CLI-Pfad, Modell, **Toleranzprofil**, Slicer.
+- **Einstellungen:** Farbschema (wie System, hell, dunkel), CLI-Pfad, Modell, **Drucker**, **Toleranzprofil**, Slicer.
+- **Drucker:** Bambu A1 mini, A1, P1S, P2S, X1C, H2S, H2D oder eigene Plattengröße, dazu die Düse. Das Modell steht dann auf
+  der echten Platte (10-mm-Raster); passt das Teil nicht, zeigt die Druckbarkeit „Passt nicht in den Druckraum“ (bzw. „nur
+  um 90° gedreht“ oder „nur schräg“), die Grundfläche wird rot umrandet und der Plattenrand durch das Teil gezeichnet.
+- **Druckbarkeit:** Befunde mit Stelle (dünnste Wand, Überhang, Brücke) lassen sich anklicken und werden im Modell markiert;
+  „Anzeige → Überhänge einfärben“ färbt alle Flächen über 45°. Decken von Bohrungen bis 8,5 mm und Brücken bis 10 mm gelten
+  als druckbar, längere Brücken werden mit Spannweite gemeldet.
+- **Bohrungsmaß aus einer Quelle:** Der vorbelegte Ø beim Einfügen ist Nennmaß plus Schraubenzugabe aus dem Toleranzprofil
+  (z. B. M3-Durchgang 3,0 + 0,3 = 3,3 mm); der Ausklapper nennt die Herkunft. Claude bekommt dasselbe Maß.
 - **Tastatur und Zugänglichkeit:** alle Symbolknöpfe mit Namen und Tooltip samt Kürzel, Dialoge mit Esc und Fokusfalle (Radix),
   Sprunglink „Zu den Maßen springen“, Übersicht der Kürzel mit `?`. Mindestfenster 1000 × 640.
 

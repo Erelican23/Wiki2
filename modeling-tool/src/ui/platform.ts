@@ -22,6 +22,9 @@ interface DesktopApi {
   closeReply?(r: 'ok' | 'wait'): void;
   /** Taskleiste: Fortschritt während der Generierung, Blinken bei Ende im Hintergrund (UX-037) */
   genProgress?(state: 'running' | 'done' | 'idle'): void;
+  /** Läuft das Programm schon? (Prozessliste) */
+  isRunning?(exe: string): Promise<boolean>;
+  showInFolder?(path: string): void;
 }
 
 /** Schreibfehler mit verständlicher Ursache (vom Hauptprozess) */

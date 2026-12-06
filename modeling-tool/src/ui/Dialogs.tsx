@@ -2,6 +2,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatGermanNumber, parseGermanNumber } from '../core/expr';
+import { PRINTERS } from '../core/printers';
 import { genLog, getSettings, testConnection, type AppSettings, type ConnectionTest } from './api';
 import { Icon } from './icons';
 import { desktop, isDesktop } from './platform';
@@ -31,6 +32,7 @@ function Shell({ open, onClose, title, wide, children, testid, desc }: { open: b
 export function Dialogs() {
   const dialog = useApp((s) => s.dialog);
   const pick = useApp((s) => s.pick3mf);
+  const big = useApp((s) => s.bigImport);
   const close = () => set({ dialog: null });
   return (
     <>
@@ -44,6 +46,16 @@ export function Dialogs() {
           <div className="dlg-f">
             <button type="button" className="btn" onClick={close}>Weiterarbeiten</button>
             <button type="button" className="btn primary" onClick={() => void A.quitNow()} data-testid="quit-now">Trotzdem beenden</button>
+          </div>
+        </Shell>
+      )}
+      {big && (
+        <Shell open onClose={() => void A.resolveBigImport(null)} title={`„${big.file}“ ist sehr fein`} testid="bigmesh"
+          desc={`Das Netz hat ${big.count.toLocaleString('de-DE')} Dreiecke. Ansehen, Skalieren, Drehen und Exportieren gehen damit sofort. Für Bohrungen und Anbauten ist es zu fein; vereinfacht hat es ${big.simple.count.toLocaleString('de-DE')} Dreiecke, kein Punkt wandert weiter als ${fmt(Math.max(0.1, big.simple.deviation), 2)} mm.`}>
+          <div className="dlg-f">
+            <button type="button" className="btn" onClick={() => void A.resolveBigImport(null)}>Abbrechen</button>
+            <button type="button" className="btn" onClick={() => void A.resolveBigImport('full')} data-testid="big-full">Unverändert importieren</button>
+            <button type="button" className="btn primary" onClick={() => void A.resolveBigImport('simple')} data-testid="big-simple">Vereinfachen und importieren</button>
           </div>
         </Shell>
       )}
@@ -103,7 +115,7 @@ function TrashDialog({ onClose }: { onClose: () => void }) {
 
 const KEYS: [string, string][] = [
   ['Strg+Z / Strg+Y', 'Rückgängig / Wiederholen'], ['Strg+S', 'Verknüpfte Datei aktualisieren bzw. als Datei exportieren'], ['Strg+Umschalt+S', 'Als Datei exportieren'], ['Strg+O', 'Datei öffnen'], ['Strg+N', 'Neues Bauteil'],
-  ['Strg+E', 'STL speichern'], ['V', 'Drehen'], ['I', 'Einfügen'], ['M', 'Messen'], ['S', 'Schnitt'], ['1 bis 4', 'Ansicht Iso, Oben, Vorne, Seite'], ['F', 'Einpassen'],
+  ['Strg+E', 'Primärer Export (an den Slicer bzw. 3MF speichern)'], ['Strg+Umschalt+E', 'STL speichern'], ['V', 'Drehen'], ['I', 'Einfügen'], ['M', 'Messen'], ['S', 'Schnitt'], ['1 bis 4', 'Ansicht Iso, Oben, Vorne, Seite'], ['F', 'Einpassen'],
   ['Esc', 'Werkzeug beenden'], ['↑ / ↓ im Maßfeld', 'Schritt (mit Umschalt × 10)'], ['Enter in der Eingabezeile', 'Senden (Umschalt+Enter: neue Zeile)'], ['Strg+V', 'Bild einfügen'], ['?', 'Diese Übersicht'],
 ];
 function ShortcutsDialog({ onClose }: { onClose: () => void }) {
@@ -142,7 +154,10 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
   const tolOk = Object.values(tolValues).every((v) => Number.isFinite(v) && v >= 0 && v < 10);
   const save = async (patch: AppSettings = {}) => {
     setBusy(true);
-    try { const next = { ...s, tolerances: useTol && tolOk ? tolValues : null, ...patch }; setS(next); await A.saveSettings(next); } finally { setBusy(false); }
+    try {
+      const tv = s.printer ? { ...tolValues, nozzle: s.printer.nozzle } : tolValues; // eine Quelle für die Düse
+      const next = { ...s, tolerances: useTol && tolOk ? tv : null, ...patch }; setS(next); await A.saveSettings(next);
+    } finally { setBusy(false); }
   };
   const field = (k: TolKey, label: string) => (
     <label className="tolf"><span>{label}</span><span className="num"><input value={tol[k]} disabled={!useTol} onChange={(e) => { touched.current = true; setTol({ ...tol, [k]: e.target.value }); }} inputMode="decimal" /><span className="unit">mm</span></span></label>
@@ -181,11 +196,14 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         <h3>Protokoll</h3>
         <GenLogSetting logPrompts={!!s.logPrompts} onChange={(v) => { touched.current = true; setS({ ...s, logPrompts: v }); }} />
 
+        <h3>Drucker</h3>
+        <PrinterSetting value={s.printer ?? null} onChange={(p) => { touched.current = true; setS({ ...s, printer: p }); }} />
+
         <h3>Toleranzen</h3>
         <label className="check-row"><input type="checkbox" checked={useTol} onChange={(e) => { touched.current = true; setUseTol(e.target.checked); }} />Claude nutzt diese Werte, wenn ich kein Spiel angebe</label>
-        <div className="tolgrid">{field('fit', 'Passung pro Seite')}{field('loose', 'Lose Passung pro Seite')}{field('screw', 'Zugabe Schraubenloch')}{field('nozzle', 'Düsendurchmesser')}</div>
+        <div className="tolgrid">{field('fit', 'Passung pro Seite')}{field('loose', 'Lose Passung pro Seite')}{field('screw', 'Zugabe Schraubenloch')}{!s.printer && field('nozzle', 'Düsendurchmesser')}</div>
         {useTol && !tolOk && <p className="hint err" role="alert">Bitte Zahlen zwischen 0 und 10 eingeben.</p>}
-        <p className="hint">Die Düse bestimmt auch die Warnschwelle für dünne Wände (2 × Düse).</p>
+        <p className="hint">{s.printer ? 'Die Düse kommt aus dem Drucker. ' : ''}Die Zugabe gilt für Bohrungen von Claude und beim Einfügen gleich. Die Düse bestimmt die Warnschwelle für dünne Wände (2 × Düse).</p>
 
         {isDesktop && (
           <>
@@ -206,6 +224,40 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         <button type="button" className="btn primary" onClick={async () => { await save(); onClose(); }} disabled={busy || (useTol && !tolOk)}>Speichern</button>
       </div>
     </Shell>
+  );
+}
+
+/** Drucker mit Druckraum und Düse (UX-008) */
+function PrinterSetting({ value, onChange }: { value: AppSettings['printer'] | null; onChange: (p: AppSettings['printer'] | null) => void }) {
+  const sel = value ? (PRINTERS.some((p) => p.id === value.id) ? value.id : 'eigen') : '';
+  const nozzle = value?.nozzle ?? 0.4;
+  const setBed = (i: number, t: string) => { if (!value) return; const n = parseGermanNumber(t); if (!(n > 0)) return; const bed = [...value.bed] as [number, number, number]; bed[i] = n; onChange({ ...value, bed }); };
+  return (
+    <>
+      <div className="inrow">
+        <select className="txt" aria-label="Drucker" value={sel} data-testid="printer-select" onChange={(e) => {
+          const v = e.target.value;
+          if (!v) onChange(null);
+          else if (v === 'eigen') onChange({ id: 'eigen', bed: value?.bed ?? [220, 220, 250], nozzle });
+          else onChange({ id: v, bed: PRINTERS.find((p) => p.id === v)!.bed, nozzle });
+        }}>
+          <option value="">Kein Drucker gewählt</option>
+          {PRINTERS.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.bed.join(' × ')} mm</option>)}
+          <option value="eigen">Eigener Drucker …</option>
+        </select>
+        {value && (
+          <select className="txt" aria-label="Düse" value={String(nozzle)} onChange={(e) => onChange({ ...value, nozzle: Number(e.target.value) })} data-testid="printer-nozzle">
+            {[0.2, 0.4, 0.6, 0.8].map((n) => <option key={n} value={n}>Düse {n.toLocaleString('de-DE')} mm</option>)}
+          </select>
+        )}
+      </div>
+      {value?.id === 'eigen' && (
+        <div className="tolgrid">{(['Breite X', 'Tiefe Y', 'Höhe Z'] as const).map((l, i) => (
+          <label key={l} className="tolf"><span>{l}</span><span className="num"><input defaultValue={fmt(value.bed[i], 0)} inputMode="decimal" onChange={(e) => setBed(i, e.target.value)} /><span className="unit">mm</span></span></label>
+        ))}</div>
+      )}
+      <p className="hint">{value ? 'Die Modellansicht zeigt die Druckplatte in echter Größe; die Prüfung meldet, wenn ein Teil nicht in den Druckraum passt.' : 'Mit einem Drucker zeigt die Modellansicht die echte Plattengröße und prüft, ob das Teil hineinpasst.'}</p>
+    </>
   );
 }
 

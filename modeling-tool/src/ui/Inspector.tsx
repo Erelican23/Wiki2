@@ -12,6 +12,7 @@ import { Icon } from './icons';
 import * as A from './state/actions';
 import { set, useApp } from './state/store';
 import { IconButton, Tip } from './ui';
+import { CheckItem } from './Stage';
 
 const fmt = (n: number, d = 2) => formatGermanNumber(n, d);
 const numOr = (v: Param['min'], scope: Record<string, number>, fallback: number) => {
@@ -139,7 +140,7 @@ export function Inspector() {
           <h3 id="sec-c" className="sec-h">Druckbarkeit{checks && <span className={`meta ${warn ? 'warn' : 'ok'}`}>{warn ? `${warn} ${warn === 1 ? 'Hinweis' : 'Hinweise'}` : 'alles in Ordnung'}</span>}</h3>
           <ul className="checks" data-testid="checks">
             {!checks && <li className="check pending"><span className="spin" />Wird geprüft</li>}
-            {checks?.map((c) => <li key={c.id} className={`check ${c.level}`}><Icon name={c.level === 'ok' ? 'check' : 'warn'} size={14} />{c.text}</li>)}
+            {checks?.map((c) => <CheckItem key={c.id} c={c} />)}
           </ul>
         </section>
       </div>

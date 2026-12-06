@@ -50,7 +50,17 @@ export async function zipFiles(files: { name: string; data: Uint8Array; compress
 // ---------- Netze indiziert ----------
 const MAGIC = 0x3148534d; // "MSH1"
 /** Dreiecke → [Kopf | Eckpunkte f32 | Indizes u32]; gleiche Eckpunkte (bitgenau) nur einmal */
+// Autosave packt bei jeder Änderung alle Netze neu; das Schweißen kostet bei großen Netzen ~0,6 s.
+// Die Dreiecksfelder ändern sich nach dem Import nicht, also reicht ein Zwischenspeicher je Feld.
+const packCache = new WeakMap<Float32Array, Uint8Array>();
 export function packMesh(tris: Float32Array): Uint8Array {
+  const hit = packCache.get(tris);
+  if (hit) return hit;
+  const r = packMeshRaw(tris);
+  packCache.set(tris, r);
+  return r;
+}
+function packMeshRaw(tris: Float32Array): Uint8Array {
   const bits = new Uint32Array(tris.buffer, tris.byteOffset, tris.length);
   const map = new Map<string, number>();
   const verts: number[] = [];

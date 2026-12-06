@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('desktop', {
   recent: () => ipcRenderer.invoke('recent'),
   addRecent: (p: string) => ipcRenderer.invoke('addRecent', p),
   openPath: (p: string) => ipcRenderer.invoke('openPath', p),
+  isRunning: (exe: string) => ipcRenderer.invoke('isRunning', exe),
+  showInFolder: (p: string) => ipcRenderer.send('showInFolder', p),
   openWith: (app: string, p: string) => ipcRenderer.invoke('openWith', app, p),
   pickFile: (o: unknown) => ipcRenderer.invoke('pickFile', o),
   tempWrite: (name: string, data: ArrayBuffer) => ipcRenderer.invoke('tempWrite', name, data),

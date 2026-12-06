@@ -20,7 +20,7 @@ export async function placeAt(hit: DropHit, itemId: string) {
   if (hit.normal.every((x) => x === 0)) { notify('Das Element muss auf dem Bauteil abgelegt werden.'); return; }
   if (isStale()) { notify('Erst die ungültige Eingabe korrigieren, dann Elemente einfügen.', 'error'); return; }
   const spec = { ...item.spec, ...(item.spec.kind === 'hole' && s.insert.diameter ? { diameter: s.insert.diameter } : {}) };
-  const res = placeElement(snap.model, snap.values, s.shown.result.scope, hit, spec, s.insert.standard);
+  const res = placeElement(snap.model, snap.values, s.shown.result.scope, hit, spec, s.insert.standard, s.settings.tolerances ? { screw: s.settings.tolerances.screw } : null);
   if ('error' in res) { notify(res.error, 'error'); return; }
   const errs = await commit({ kind: 'element', title: res.group, detail: res.message.replace(res.group, '').trim(), snap: { model: res.model, values: res.values, locked: snap.locked } });
   if (errs) { notify('Das Element passt hier nicht.', 'error', { details: errs }); return; }
@@ -41,6 +41,7 @@ export async function removeGroup(g: string) {
 let viewerSetView: ((v: ViewName) => void) | null = null;
 export const registerViewer = (f: ((v: ViewName) => void) | null) => { viewerSetView = f; };
 export function setView(v: ViewName) { set({ view: v }); viewerSetView?.(v); }
-export const toggleDisplay = (k: 'dims' | 'edges' | 'grid') => set((s) => ({ display: { ...s.display, [k]: !s.display[k] } }));
+export const focusCheck = (id: string) => set((s) => ({ focusCheck: s.focusCheck === id ? null : id }));
+export const toggleDisplay = (k: 'dims' | 'edges' | 'grid' | 'overhangs') => set((s) => ({ display: { ...s.display, [k]: !s.display[k] } }));
 export function toggleRatioLock() { set((s) => ({ ratioLock: !s.ratioLock })); }
 export function toggleHistory() { const o = !get().historyOpen; set({ historyOpen: o }); try { localStorage.setItem('dk.historyOpen', o ? '1' : '0'); } catch { /* egal */ } }

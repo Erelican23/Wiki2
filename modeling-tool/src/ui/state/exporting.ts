@@ -12,7 +12,6 @@ export function exportMark(title: string) {
   const s = get(); const sh = s.shown!; const size = sh.result.bbox.size;
   const n = s.history.entries.filter((e) => e.snap).indexOf(s.history.entries[s.history.cursor]) + 1;
   set({ history: H.pushMark(s.history, { kind: 'export', title, detail: `Stand ${n} · ${size.map(fmt1).join(' × ')} mm` }) });
-  try { localStorage.setItem('dk.lastExport', title.startsWith('STL') ? 'stl' : title.startsWith('3MF') ? '3mf' : 'slicer'); } catch { /* egal */ }
 }
 export function staleWarning() { if (isStale()) notify('Hinweis: Exportiert wurde der letzte gültige Stand, nicht die ungültige Eingabe.', 'info'); }
 export async function exportStl() {
@@ -39,14 +38,40 @@ export async function slicerName(): Promise<string | null> {
   return detectedSlicer;
 }
 export const prettySlicer = (p: string) => baseName(p).replace(/\.exe$/i, '').replace(/^bambu-studio$/i, 'Bambu Studio').replace(/^orca-slicer$/i, 'OrcaSlicer').replace(/^prusa-slicer$/i, 'PrusaSlicer');
+/** Eindeutiger Dateiname für die Übergabe (UX-031): Name, Stand, Uhrzeit */
+let lastHandoff = '';
+let handoffSeq = 1;
+export function handoffName(title: string, stand: number, now = new Date()) {
+  const p = (n: number) => String(n).padStart(2, '0');
+  const base = `${fileName(title)}-stand${stand}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+  // Zweite Übergabe in derselben Sekunde: trotzdem eine neue Datei
+  if (base === lastHandoff) handoffSeq++; else handoffSeq = 1;
+  lastHandoff = base;
+  return `${base}${handoffSeq > 1 ? `-${handoffSeq}` : ''}.3mf`;
+}
 export async function sendToSlicer() {
   const s = get(); if (!s.shown || !desktop) return;
-  const file = await desktop.tempWrite(`${fileName(s.title)}.3mf`, make3mf());
+  const stand = s.history.entries.filter((e) => e.snap).indexOf(s.history.entries[s.history.cursor]) + 1;
+  const file = await desktop.tempWrite(handoffName(s.title, stand), make3mf());
   if (typeof file !== 'string') { notify('Die Datei für den Slicer ließ sich nicht schreiben.', 'error', { details: [file.error] }); return; }
   const slicer = await slicerName();
+  // Läuft der Slicer schon, übernimmt die laufende Instanz die Datei manchmal nicht sichtbar
+  const running = slicer && desktop.isRunning ? await desktop.isRunning(slicer) : false;
   const err = slicer ? await desktop.openWith(slicer, file) : await desktop.openPath(file);
   if (err) { notify('Der Slicer ließ sich nicht starten.', 'error', { details: [err, 'Pfad in den Einstellungen prüfen.'] }); return; }
-  exportMark(slicer ? `An ${prettySlicer(slicer)} gesendet` : 'Mit Standardprogramm geöffnet');
-  notify(slicer ? `An ${prettySlicer(slicer)} übergeben` : 'Mit dem Standardprogramm für 3MF geöffnet', 'ok');
+  const name = slicer ? prettySlicer(slicer) : null;
+  exportMark(name ? `An ${name} gesendet` : 'Mit Standardprogramm geöffnet');
+  // Einmaliger Hinweis auf die Herkunftsfrage von Bambu Studio (UX-062)
+  let first = false;
+  try { first = !localStorage.getItem('ms.slicerHint'); localStorage.setItem('ms.slicerHint', '1'); } catch { /* egal */ }
+  const hint = first && name && /bambu/i.test(name) ? ' Bambu Studio fragt eventuell, ob es die Datei laden soll; das ist normal.' : '';
+  const show = { label: 'Im Explorer zeigen', run: () => void desktop!.showInFolder?.(file) };
+  if (running) notify(`An ${name} gesendet.${hint} Falls ${name} die Datei nicht zeigt: im Explorer zeigen und hineinziehen.`, 'ok', { action: show });
+  else notify(name ? `An ${name} gesendet.${hint}` : 'Mit dem Standardprogramm für 3MF geöffnet.', 'ok', { action: show });
   staleWarning();
+}
+/** Primäraktion (Knopf und Strg+E): an den Slicer, ohne Slicer 3MF speichern (UX-043) */
+export async function runPrimaryExport() {
+  if (desktop && (await slicerName())) return sendToSlicer();
+  return export3mf();
 }

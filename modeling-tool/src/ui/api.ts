@@ -90,6 +90,7 @@ export interface AppSettings {
   cliPath?: string | null; model?: string | null; slicerPath?: string | null; theme?: 'hell' | 'dunkel' | null;
   tolerances?: { fit: number; loose: number; screw: number; nozzle: number } | null;
   logPrompts?: boolean;
+  printer?: { id: string; bed: [number, number, number]; nozzle: number } | null;
 }
 export async function getSettings(): Promise<{ settings: AppSettings; detected: { path: string; source: string } | null; desktopApp: string | null }> {
   return fetch('/api/settings').then((r) => r.json());

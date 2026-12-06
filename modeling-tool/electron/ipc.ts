@@ -39,6 +39,17 @@ export function registerIpc() {
   ipcMain.handle('recent', () => loadRecent().filter((r) => existsSync(r.path)));
   ipcMain.handle('addRecent', (_e, p: string) => addRecent(p));
   ipcMain.handle('openPath', (_e, p: string) => shell.openPath(p));
+  ipcMain.on('showInFolder', (_e, p: string) => shell.showItemInFolder(p));
+  // Läuft ein Programm schon? (Windows: tasklist, sonst pgrep); im Zweifel nein
+  ipcMain.handle('isRunning', (_e, exe: string) => new Promise<boolean>((resolve) => {
+    const name = basename(exe);
+    const cmd = process.platform === 'win32' ? spawn('tasklist', ['/FI', `IMAGENAME eq ${name}`, '/NH', '/FO', 'CSV'], { windowsHide: true }) : spawn('pgrep', ['-x', name.replace(/\.exe$/i, '')]);
+    let out = '';
+    cmd.stdout.on('data', (d) => (out += d));
+    cmd.on('error', () => resolve(false));
+    cmd.on('close', (code) => resolve(process.platform === 'win32' ? out.toLowerCase().includes(`"${name.toLowerCase()}"`) : code === 0));
+    setTimeout(() => { try { cmd.kill(); } catch { /* */ } resolve(false); }, 3000);
+  }));
   ipcMain.handle('openWith', async (_e, exe: string, p: string) => {
     if (!existsSync(exe)) return `Programm nicht gefunden: ${exe}`;
     try { spawn(exe, [p], { detached: true, stdio: 'ignore' }).unref(); return null; } catch (e) { return (e as Error).message; }

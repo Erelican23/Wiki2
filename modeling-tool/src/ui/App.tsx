@@ -88,7 +88,7 @@ export function App() {
         else if ((k === 'y' || (k === 'z' && e.shiftKey)) && !nativeUndo) { e.preventDefault(); A.redo(); }
         else if (k === 's') { e.preventDefault(); void A.save(e.shiftKey); }
         else if (k === 'o') { e.preventDefault(); void A.open(); }
-        else if (k === 'e') { e.preventDefault(); void A.exportStl(); }
+        else if (k === 'e') { e.preventDefault(); void (e.shiftKey ? A.exportStl() : A.runPrimaryExport()); }
         else if (k === 'n') { e.preventDefault(); A.newProject(); }
         return;
       }

@@ -1,6 +1,7 @@
 import { evaluateModel } from '../src/core/geometry';
 import { defaultValues, validateResponse, type GenerationResponse } from '../src/core/model';
 import { askClaude, extractJson } from './claude';
+import { applyHoleProfile } from '../src/core/holes';
 import { buildPrompt, buildRepairPrompt, type GenerateRequest } from './prompt';
 import { loadSettings } from './settings';
 
@@ -55,7 +56,12 @@ export async function generate(req: GenerateRequest, log: (s: string) => void = 
     const { text } = await askClaude(current, req.image, signal);
     onPhase({ phase: 'check', attempt });
     const c = checkOutput(text, req.meshes);
-    if (c.ok) return { response: c.value, attempts: attempt, durationMs: Date.now() - t0 };
+    if (c.ok) {
+      // Normbohrungen bekommen den Durchmesser aus dem Toleranzprofil, wie beim Einfügen (UX-068)
+      const tol = loadSettings().tolerances;
+      const response = c.value.status === 'modell' && tol ? { ...c.value, modell: applyHoleProfile(c.value.modell, { screw: tol.screw }) } : c.value;
+      return { response, attempts: attempt, durationMs: Date.now() - t0 };
+    }
     lastErrors = c.errors;
     log(`Antwort abgelehnt: ${c.errors.slice(0, 5).join(' | ')}`);
     current = buildRepairPrompt(prompt, text, c.errors);

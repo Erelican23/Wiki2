@@ -1,7 +1,8 @@
 /** Bilder anhängen und Netze importieren (STL, OBJ, 3MF, STEP). */
 import * as H from '../../core/history';
-import { SLOW_TRIANGLES, detectFormat, finishMesh, importModel, occtToTriangles, parseObj, parseStl, type ImportedMesh } from '../../core/importers';
+import { MAX_TRIANGLES, SIMPLIFY_AT, SIMPLIFY_TO, SLOW_TRIANGLES, detectFormat, finishMesh, importModel, occtToTriangles, parseObj, parseStl, type ImportedMesh } from '../../core/importers';
 import { defaultValues } from '../../core/model';
+import { simplifyMesh } from '../../core/simplify';
 import { mergeObjects, parse3mf, type ThreeMfObject } from '../../core/threemfImport';
 import { readStep } from '../geomClient';
 import { desktop } from '../platform';
@@ -66,7 +67,15 @@ export async function choose3mf(objs: ThreeMfObject[], label: string) {
   catch (e) { notify(`„${p.file}“ ließ sich nicht importieren.`, 'error', { details: [(e as Error).message] }); }
   finally { set({ importing: null }); }
 }
-export async function finishImport(tris: Float32Array, file: string, name: string, format: ImportedMesh['format'], skipped: string[], warnings: string[] = []) {
+export async function finishImport(tris: Float32Array, file: string, name: string, format: ImportedMesh['format'], skipped: string[], warnings: string[] = [], decided = false) {
+  const count = tris.length / 9;
+  // Sehr feines Netz: erst fragen (UX-007). Ansehen, Skalieren und Drehen gehen auch unverändert (Schnellpfad, UX-006).
+  if (!decided && count > SIMPLIFY_AT && count <= MAX_TRIANGLES) {
+    await new Promise((r) => setTimeout(r, 0));
+    const simple = simplifyMesh(tris, SIMPLIFY_TO);
+    set({ bigImport: { file, name, format, tris, count, simple: { triangles: simple.triangles, count: simple.count, deviation: simple.deviation }, skipped, warnings } });
+    return;
+  }
   const mesh = finishMesh(tris, name, format);
   const doc = importModel(mesh);
   const snap: H.Snap = { model: doc, values: defaultValues(doc), locked: [] };
@@ -78,7 +87,7 @@ export async function finishImport(tris: Float32Array, file: string, name: strin
   const hints = [
     i.closed ? 'Netz geschlossen: Bohrungen und Anbauten funktionieren.' : `Netz nicht geschlossen (${i.openEdges} offene Kanten). Anzeige und Export gehen, Bohrungen können fehlschlagen.`,
     ...warnings,
-    ...(i.triangles > SLOW_TRIANGLES ? ['Sehr feines Netz: Änderungen können einige Sekunden dauern.'] : []),
+    ...(i.triangles > SIMPLIFY_AT ? ['Sehr feines Netz: Skalieren und Drehen gehen sofort, Bohrungen und Anbauten können sehr lange dauern. Für solche Arbeiten erneut importieren und „Vereinfachen“ wählen.'] : i.triangles > SLOW_TRIANGLES ? ['Feines Netz: Bohrungen und Anbauten können einige Sekunden dauern.'] : []),
     ...(skipped.length ? [`Nicht übernommen: ${skipped.slice(0, 6).join(', ')}${skipped.length > 6 ? ' …' : ''}`] : []),
     'Die Form ist fest. Skalieren und Drehen geht rechts, Bohrungen über „Einfügen“ oder per Text.',
   ];
@@ -86,6 +95,18 @@ export async function finishImport(tris: Float32Array, file: string, name: strin
   // Überraschende Fälle (z. B. Vasenmodus, offenes Netz) zusätzlich sichtbar melden, nicht nur im Verlauf
   const loud = [...warnings, ...(i.closed ? [] : [hints[0]])];
   if (loud.length) notify(`Import: ${loud[0]}`, 'info', { details: loud.slice(1) });
+}
+/** Antwort auf die Frage beim großen Netz */
+export async function resolveBigImport(choice: 'simple' | 'full' | null) {
+  const b = get().bigImport; if (!b) return;
+  set({ bigImport: null });
+  if (!choice) return;
+  set({ importing: b.file });
+  try {
+    const extra = choice === 'simple' ? [`Vereinfacht von ${b.count.toLocaleString('de-DE')} auf ${b.simple.count.toLocaleString('de-DE')} Dreiecke (Abweichung höchstens ${fmt1(Math.max(0.1, b.simple.deviation))} mm).`] : [];
+    await finishImport(choice === 'simple' ? b.simple.triangles : b.tris, b.file, b.name, b.format, b.skipped, [...extra, ...b.warnings], true);
+  } catch (e) { notify(`„${b.file}“ ließ sich nicht importieren.`, 'error', { details: [(e as Error).message] }); }
+  finally { set({ importing: null }); }
 }
 export function pickImport() {
   const input = document.createElement('input'); input.type = 'file'; input.accept = '.stl,.obj,.3mf,.stp,.step';

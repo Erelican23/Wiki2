@@ -2,9 +2,11 @@
  * Mitte: 3D-Ansicht mit Werkzeugleiste (exklusiv), Maß- und Druckstatus, Ansichten, Werkzeugleisten unten.
  */
 import * as Popover from '@radix-ui/react-popover';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatGermanNumber, parseGermanNumber } from '../core/expr';
-import { holeDefaultDiameter, holeMaxDiameter } from '../core/holes';
+import { fitsBed } from '../core/printers';
+import type { PrintCheck } from '../core/checks';
+import { holeDefaultDiameter, holeDiameterSource, holeMaxDiameter } from '../core/holes';
 import { HOLE_STANDARDS } from '../core/model';
 import { PALETTE } from '../core/place';
 import { Icon } from './icons';
@@ -28,6 +30,20 @@ export function Stage({ children }: { children?: ReactNode }) {
   const computing = useApp((s) => s.computing);
   const importing = useApp((s) => s.importing);
   const viewer = useRef<ViewerHandle>(null);
+  const bed = useApp((s) => s.settings.printer?.bed ?? null);
+  const checksAll = useApp((s) => s.checks);
+  const focusId = useApp((s) => s.focusCheck);
+  const showOver = useApp((s) => s.display.overhangs);
+  const focused = focusId ? checksAll?.find((c) => c.id === focusId) : undefined;
+  const marks = useMemo(() => {
+    if (focused?.marks) return focused.marks;
+    if (!showOver || !checksAll) return null;
+    const parts = checksAll.filter((c) => c.marks?.length).map((c) => c.marks!);
+    if (!parts.length) return null;
+    const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
+  }, [focused, showOver, checksAll]);
   useEffect(() => { A.registerViewer((v) => viewer.current?.setView(v)); return () => A.registerViewer(null); }, []);
 
   return (
@@ -35,7 +51,8 @@ export function Stage({ children }: { children?: ReactNode }) {
       <Viewer ref={viewer} triangles={shown?.triangles ?? null} bbox={shown?.result.bbox ?? null} fitKey={fitKey} stale={stale} dark={dark}
         showDims={display.dims && tool !== 'cut'} showEdges={display.edges} showGrid={display.grid} ghost={compare?.triangles ?? null}
         clip={tool === 'cut' ? clip : null} measure={tool === 'measure'} onMeasure={(m) => set({ measurement: m })}
-        placing={tool === 'insert' ? insert.item : null} onPlace={(hit, item) => void A.placeAt(hit, item)} />
+        placing={tool === 'insert' ? insert.item : null} onPlace={(hit, item) => void A.placeAt(hit, item)}
+        bed={bed} fits={!bed || !shown || fitsBed(shown.result.bbox.size, bed) === 'ok'} marks={marks} pin={focused?.at ?? null} />
       {children}
       {shown && (
         <>
@@ -92,10 +109,12 @@ function InsertFlyout() {
   const item = PALETTE.find((x) => x.id === insert.item)!;
   const isHole = item.spec.kind === 'hole';
   const kind = item.spec.holeKind ?? 'durchgang';
-  const norm = holeDefaultDiameter(insert.standard, kind);
+  const tol = useApp((s) => s.settings.tolerances);
+  const profile = tol ? { screw: tol.screw } : null;
+  const norm = holeDefaultDiameter(insert.standard, kind, profile);
   const max = holeMaxDiameter(insert.standard, kind);
   // Text wird beim Wechsel von Element oder Größe sofort auf den Normwert gesetzt (nicht erst nach dem Rendern)
-  const key = `${insert.item}|${insert.standard}`;
+  const key = `${insert.item}|${insert.standard}|${norm}`;
   const [state, setState] = useState({ key, text: fmt(insert.diameter ?? norm, 2) });
   const text = state.key === key ? state.text : fmt(insert.diameter ?? norm, 2);
   const setText = (t: string) => setState({ key, text: t });
@@ -128,7 +147,7 @@ function InsertFlyout() {
               if (e.key === 'ArrowDown') { e.preventDefault(); onDia(fmt(Math.max(0.5, Math.round((v - 0.1) * 10) / 10), 2)); }
             }} /><span className="unit">mm</span></span>
           {insert.diameter !== null && <button type="button" className="linklike small" onClick={() => onDia(fmt(norm, 2))}>Norm</button>}
-          <div className="fly-hint" id="fly-dia-hint">{err ?? `Norm ${insert.standard}: ${fmt(norm, 2)} mm. Später rechts änderbar.`}</div>
+          <div className="fly-hint" id="fly-dia-hint">{err ?? `${fmt(norm, 2)} mm: ${holeDiameterSource(insert.standard, kind, profile)}. Später rechts änderbar.`}</div>
         </div>
       )}
       <div className="fly-l">Für Schrauben</div>
@@ -238,12 +257,26 @@ function Readout() {
             <b>Druckbarkeit</b>
             <ul className="checks">
               {!checks && <li className="check pending"><span className="spin" />Wird geprüft</li>}
-              {checks?.map((c) => <li key={c.id} className={`check ${c.level}`}><Icon name={c.level === 'ok' ? 'check' : 'warn'} size={14} />{c.text}</li>)}
+              {checks?.map((c) => <CheckItem key={c.id} c={c} />)}
             </ul>
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
     </div>
+  );
+}
+
+/** Befund als Listeneintrag; mit Stelle im Modell anklickbar (UX-015) */
+export function CheckItem({ c }: { c: PrintCheck }) {
+  const on = useApp((s) => s.focusCheck === c.id);
+  const icon = <Icon name={c.level === 'ok' ? 'check' : 'warn'} size={14} />;
+  if (!c.at && !c.marks?.length) return <li className={`check ${c.level}`}>{icon}{c.text}</li>;
+  return (
+    <li className={`check ${c.level}`}>
+      <button type="button" className={`check-btn ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => A.focusCheck(c.id)} title={on ? 'Markierung ausblenden' : 'Im Modell zeigen'} data-check={c.id}>
+        {icon}<span>{c.text}</span><Icon name="eye" size={12} />
+      </button>
+    </li>
   );
 }
 
@@ -262,7 +295,7 @@ function ViewControls() {
         <Popover.Trigger asChild><button type="button" className="btn ghost small" data-testid="display"><Icon name="eye" size={14} />Anzeige</button></Popover.Trigger>
         <Popover.Portal>
           <Popover.Content className="pop" align="end" sideOffset={6}>
-            {([['dims', 'Maße im Modell'], ['edges', 'Kanten'], ['grid', 'Druckplatte']] as const).map(([k, l]) => (
+            {([['dims', 'Maße im Modell'], ['edges', 'Kanten'], ['grid', 'Druckplatte'], ['overhangs', 'Überhänge einfärben']] as const).map(([k, l]) => (
               <label key={k} className="check-row"><input type="checkbox" checked={display[k]} onChange={() => A.toggleDisplay(k)} />{l}</label>
             ))}
           </Popover.Content>

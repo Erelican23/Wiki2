@@ -411,3 +411,10 @@ code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--f12);
 .genlog th, .genlog td { text-align: left; padding: 2px 6px 2px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 /* Offenes Rückfrage-Formular nicht mit Meldungen verdecken */
 body:has(.qform.strip) .notice { bottom: auto; top: 76px; }
+/* ---------- Schritt 5: Befunde im Modell, Drucker ---------- */
+.check-btn { display: flex; align-items: flex-start; gap: 6px; width: 100%; text-align: left; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: var(--r1, 4px); color: inherit; font: inherit; cursor: pointer; }
+.check-btn > span { flex: 1; }
+.check-btn > .i:last-child { opacity: .45; margin-top: 2px; }
+.check-btn:hover, .check-btn.on { background: var(--accent-weak); }
+.check-btn.on > .i:last-child { opacity: 1; color: var(--accent-ink); }
+.check.info > .i, .check.info .check-btn > .i:first-child { color: var(--text-3); }
