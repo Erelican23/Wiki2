@@ -131,7 +131,8 @@ export function createApp(distDir?: string) {
 /** Startet den Server auf 127.0.0.1; port 0 = freier Port. */
 export function startServer(port: number, distDir?: string): Promise<number> {
   return new Promise((resolve, reject) => {
-    const srv = createApp(distDir).listen(port, '127.0.0.1', () => resolve((srv.address() as AddressInfo).port));
+    // Express 5 ruft den Callback auch bei einem Fehler (z. B. Port belegt) auf, mit dem Fehler als Argument
+    const srv = createApp(distDir).listen(port, '127.0.0.1', (err?: Error) => (err ? reject(err) : resolve((srv.address() as AddressInfo).port)));
     srv.on('error', reject);
   });
 }
