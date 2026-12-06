@@ -36,3 +36,26 @@ Teil und der Ausschnitt war eine graue Fläche. Jetzt wird ab 1,5-facher Größe
 | UX-034 Verlauf ab 1360 px | umgesetzt | Das automatische Öffnen beim Senden ist entfernt; dafür zeigt die Eingabezeile den Fortschritt, wenn der Verlauf zu ist. |
 | UX-035 Überlagerung | umgesetzt | – |
 | UX-041 Tastatur in der Ansicht | umgesetzt | – |
+
+## Schritt 7 (Bearbeiten im Detail)
+
+| Maßnahme | Stand | Abweichung oder Einschränkung |
+|---|---|---|
+| UX-019 Verlaufsaktionen sichtbar | umgesetzt | Aktionen stehen am ausgewählten Eintrag statt bei Hover; Pfeiltasten wechseln die Auswahl. |
+| UX-042 Stände nummerieren | umgesetzt | – |
+| UX-071 Vergleich dieses Schritts | umgesetzt | Vergleicht Stand n−1 mit Stand n, auch wenn n nicht der aktuelle Stand ist. |
+| UX-054 Rückgängig nennt den Schritt | umgesetzt | – |
+| UX-024 Platzieren ohne Maus | umgesetzt mit Abweichung | Flächenliste plus Abstände als Formular. Ein Mausklick fügt weiter direkt ein und füllt nicht nur das Formular vor (schneller, Rückgängig genügt). Die Liste lässt Flächen weg, deren Prüfpunkte verdeckt sind, z. B. die Oberkanten der U-Halter-Wände und den Innenboden. |
+| UX-025 Muster und Spiegeln | umgesetzt mit Abweichung | Spiegeln als zweite Kopie mit gemeinsamem, negiertem Abstandsparameter. Reihe und Raster nutzen den neuen Modellknoten `pattern` (höchstens 400 Kopien). Da `pattern` im Systemprompt dokumentiert ist, muss der Prüfsatz UX-012 auf dem PC neu laufen. |
+| UX-038 „Vorschläge übernehmen“ | umgesetzt | Kein Sammelknopf mehr; Ändern oder Enter im Feld bestätigt. |
+| UX-039 Tipp-Entprellung | umgesetzt | 300 ms. Offene Eingaben werden beim Schließen des Fensters noch geschrieben (`flushEdits`). |
+| UX-060 Ausdrücke in Feldern | umgesetzt | Mit Dezimalkomma; der Ausdruck wird beim Bestätigen durch die Zahl ersetzt. |
+| UX-027 Meldungen | umgesetzt mit Abweichung | Stapel mit höchstens 3 Meldungen; Meldungen mit Aktion bleiben bis zum Schließen oder zum nächsten Schritt. Fehler ohne Aktion verschwinden nach 12 s (pausiert bei Hover und Fokus); der Plan ließ das offen. |
+| UX-045 Zahlenfeld-Überlauf | umgesetzt | – |
+| UX-046 lange Namen | umgesetzt | Zwei Zeilen, dann Auslassung; voller Name im Tooltip. |
+| UX-058 verstellbare Spalten | umgesetzt | 220–420 px, per Maus und Pfeiltasten, gespeichert. |
+| UX-052 Begriffe | umgesetzt | `docs/glossar.md`; ein Unit-Test verbietet „Projekt“ und „Dokument“ in UI-Texten. |
+| UX-057 Kürzelübersicht | umgesetzt | – |
+| UX-040 Auswahl als Kontext | teilweise | Fläche wird als Chip gezeigt und als Satz an Claude übergeben. ★ Ob die echte CLI „hier“ damit richtig auflöst, ist nur mit dem Prüfsatz auf dem PC belegbar; bis dahin ist das Akzeptanzkriterium offen. |
+
+Zusätzlich behoben: Lange Titel im Verlauf brachen mitten im Wort („Durchgangsbohrun‑g“), jetzt Silbentrennung.

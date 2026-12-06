@@ -1,7 +1,7 @@
 /** Rückgängig, Wiederholen, Zurück zu hier, Vergleich. */
 import * as H from '../../core/history';
 import { get, set } from './store';
-import { computeFor, notify, show } from './core';
+import { clearActionNotices, computeFor, notify, show } from './core';
 import { revertDraft } from './params';
 
 // ---------- Verlauf ----------
@@ -13,7 +13,7 @@ export async function goto(h: H.History) {
 }
 export function undo() {
   const s = get();
-  if (s.notice?.action) set({ notice: null });
+  clearActionNotices();
   if (s.draft || s.unreadable.length) { revertDraft(); return; }
   void goto(H.undo(s.history));
 }
@@ -24,12 +24,22 @@ export async function restoreEntry(id: string) {
   await goto(h);
   notify('Früheren Stand wiederhergestellt. Rückgängig macht das ungeschehen.');
 }
+/** „Vorher zeigen“ vergleicht genau diesen Schritt: Stand n−1 ↔ Stand n (UX-071) */
 export async function compareEntry(id: string) {
   const s = get();
+  const i = s.history.entries.findIndex((e) => e.id === id);
+  const entry = s.history.entries[i];
   const prev = H.before(s.history, id);
-  if (!prev) { notify('Für diesen Schritt gibt es keinen früheren Stand.'); return; }
+  if (!prev || !entry?.snap) { notify('Für diesen Schritt gibt es keinen früheren Stand.'); return; }
   const r = await computeFor(prev.model, prev.values, s.assets);
   if (!r.ok) { notify('Der frühere Stand lässt sich nicht mehr berechnen.', 'error'); return; }
-  set({ compare: { triangles: r.triangles, label: prev.model.name } });
+  let view: Float32Array | null = null;
+  if (i !== s.history.cursor) {
+    const a = await computeFor(entry.snap.model, entry.snap.values, s.assets);
+    if (!a.ok) { notify('Dieser Stand lässt sich nicht mehr berechnen.', 'error'); return; }
+    view = a.triangles;
+  }
+  const n = H.stateNumber(s.history, i);
+  set({ compare: { triangles: r.triangles, label: prev.model.name, before: n - 1, after: n, view } });
 }
 export const endCompare = () => set({ compare: null });

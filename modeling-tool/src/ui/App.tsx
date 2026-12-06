@@ -14,6 +14,7 @@ import * as A from './state/actions';
 import { get, set, useApp } from './state/store';
 import { TopBar } from './TopBar';
 import { desktop } from './platform';
+import { ColumnSplitter } from './ui';
 import './styles/app.css';
 
 export function App() {
@@ -134,10 +135,12 @@ export function App() {
         <CrashGuard>
           <div className="work">
             {showHistory && <HistoryPanel />}
+            {showHistory && <ColumnSplitter col="hist" label="Breite des Verlaufs" />}
             <div className="center">
               <Stage>{!hasModel && <StartScreen />}</Stage>
               {hasModel && <PromptStrip />}
             </div>
+            {hasModel && inspectorOpen && <ColumnSplitter col="insp" label="Breite der Bauteil-Spalte" />}
             {hasModel && inspectorOpen && <Inspector />}
           </div>
         </CrashGuard>

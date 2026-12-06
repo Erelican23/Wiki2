@@ -1,6 +1,6 @@
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import { useEffect, useState } from 'react';
-import { canRedo, canUndo } from '../core/history';
+import { canRedo, canUndo, redoTitle, undoTitle } from '../core/history';
 import * as A from './state/actions';
 import { set, useApp } from './state/store';
 import { Icon } from './icons';
@@ -36,7 +36,7 @@ export function TopBar() {
       {hasModel && <h1 className="sr-only">MorphSmith: {title}</h1>}
       <Menu.Root>
         <Menu.Trigger asChild>
-          <button className="projmenu" type="button" data-testid="project-menu"><img className="mark" src="/favicon-64.png" alt="" width={18} height={18} />Projekt<Icon name="chev" size={12} className="rot90" /></button>
+          <button className="projmenu" type="button" data-testid="project-menu"><img className="mark" src="/favicon-64.png" alt="" width={18} height={18} />Datei<Icon name="chev" size={12} className="rot90" /></button>
         </Menu.Trigger>
         <Menu.Portal>
           <Menu.Content className="menu" align="start" sideOffset={4}>
@@ -67,8 +67,9 @@ export function TopBar() {
       {/* Startansicht: nur Projektmenü und Einstellungen, keine deaktivierten Knöpfe (UX-056) */}
       {!hasModel && <IconButton icon="gear" label="Einstellungen" onClick={() => set({ dialog: 'settings' })} />}
       {hasModel && <>
-      <IconButton icon="undo" label="Rückgängig" kbd="Strg+Z" onClick={A.undo} disabled={!canUndo(history) && !draft} data-testid="undo" />
-      <IconButton icon="redo" label="Wiederholen" kbd="Strg+Y" onClick={A.redo} disabled={!canRedo(history)} data-testid="redo" />
+      {/* Tooltip nennt den betroffenen Schritt (UX-054) */}
+      <IconButton icon="undo" label={draft ? 'Rückgängig: Eingabe verwerfen' : undoTitle(history) ? `Rückgängig: ${undoTitle(history)}` : 'Rückgängig'} kbd="Strg+Z" onClick={A.undo} disabled={!canUndo(history) && !draft} data-testid="undo" />
+      <IconButton icon="redo" label={redoTitle(history) ? `Wiederholen: ${redoTitle(history)}` : 'Wiederholen'} kbd="Strg+Y" onClick={A.redo} disabled={!canRedo(history)} data-testid="redo" />
       <div className="split" data-testid="export">
         <button type="button" className="btn primary" onClick={() => void runPrimary()} disabled={!hasModel} data-testid="export-primary"><Icon name={primary === 'slicer' ? 'printer' : 'down'} />{primaryLabel}</button>
         <Menu.Root>

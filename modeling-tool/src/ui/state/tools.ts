@@ -1,5 +1,6 @@
 /** Werkzeuge, Elemente platzieren/entfernen, Ansicht und Anzeige. */
-import { PALETTE, placeElement, removeElement, type DropHit } from '../../core/place';
+import { findFace, PALETTE, placeElement, removeElement, type DropHit } from '../../core/place';
+import { formatGermanNumber } from '../../core/expr';
 import type { ViewName } from '../Viewer';
 import { get, set, type Tool } from './store';
 import { commit, currentSnap, isStale, notify } from './core';
@@ -19,7 +20,7 @@ export async function placeAt(hit: DropHit, itemId: string) {
   if (!s.shown || !snap || !item) return;
   if (hit.normal.every((x) => x === 0)) { notify('Das Element muss auf dem Bauteil abgelegt werden.'); return; }
   if (isStale()) { notify('Erst die ungültige Eingabe korrigieren, dann Elemente einfügen.', 'error'); return; }
-  const spec = { ...item.spec, ...(item.spec.kind === 'hole' && s.insert.diameter ? { diameter: s.insert.diameter } : {}) };
+  const spec = { ...item.spec, ...(item.spec.kind === 'hole' && s.insert.diameter ? { diameter: s.insert.diameter } : {}), arrange: s.insert.arrange };
   const res = placeElement(snap.model, snap.values, s.shown.result.scope, hit, spec, s.insert.standard, s.settings.tolerances ? { screw: s.settings.tolerances.screw } : null);
   if ('error' in res) { notify(res.error, 'error'); return; }
   const errs = await commit({ kind: 'element', title: res.group, detail: res.message.replace(res.group, '').trim(), snap: { model: res.model, values: res.values, locked: snap.locked } });
@@ -27,6 +28,22 @@ export async function placeAt(hit: DropHit, itemId: string) {
   set({ focusGroup: res.group, highlight: res.newIds });
   window.setTimeout(() => set({ highlight: [] }), 1500);
 }
+/** Klick ins Modell (Werkzeug Drehen): Fläche als Kontext wählen bzw. Auswahl aufheben (UX-040) */
+export function selectAt(hit: DropHit | null) {
+  const s = get(); const snap = currentSnap();
+  if (!hit || !s.shown || !snap || hit.normal.every((x) => x === 0)) { if (s.selection) set({ selection: null }); return; }
+  const f = findFace(snap.model, s.shown.result.scope, hit);
+  const side = (n: number[]) => { const i = n.map(Math.abs).indexOf(Math.max(...n.map(Math.abs))); return [['Links', 'Rechts'], ['Vorne', 'Hinten'], ['Unten', 'Oben']][i][n[i] > 0 ? 1 : 0]; };
+  const r1 = (v: number) => formatGermanNumber(v, 1);
+  let text: string, size: [number, number] | undefined;
+  if (!('error' in f) && f.owner !== 'mesh') {
+    const o = ([0, 1, 2] as const).filter((k) => k !== f.axis);
+    size = [f.size[o[0]], f.size[o[1]]];
+    text = `${side(hit.normal)}${f.label ? ` „${f.label}“` : ''}, ${f.round ? `Ø ${r1(size[0])}` : `${r1(size[0])} × ${r1(size[1])}`} mm, ${'xyz'[f.axis]} = ${r1(f.plane)}`;
+  } else text = `${side(hit.normal)}, Punkt ${hit.point.map(r1).join(' / ')} mm`;
+  set({ selection: { text, point: hit.point, normal: hit.normal, size } });
+}
+
 export async function removeGroup(g: string) {
   const snap = currentSnap(); if (!snap) return;
   const m = removeElement(snap.model, g);

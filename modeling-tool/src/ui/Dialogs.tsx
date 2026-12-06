@@ -115,15 +115,24 @@ function TrashDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-const KEYS: [string, string][] = [
-  ['Strg+Z / Strg+Y', 'Rückgängig / Wiederholen'], ['Strg+S', 'Verknüpfte Datei aktualisieren bzw. als Datei exportieren'], ['Strg+Umschalt+S', 'Als Datei exportieren'], ['Strg+O', 'Datei öffnen'], ['Strg+N', 'Neues Bauteil'],
-  ['Strg+E', 'Primärer Export (an den Slicer bzw. 3MF speichern)'], ['Strg+Umschalt+E', 'STL speichern'], ['V', 'Drehen'], ['I', 'Einfügen'], ['M', 'Messen'], ['S', 'Schnitt'], ['1 bis 4', 'Ansicht Iso, Oben, Vorne, Seite'], ['F', 'Einpassen'],
-  ['Esc', 'Werkzeug beenden'], ['↑ / ↓ im Maßfeld', 'Schritt (Umschalt oder Bild auf/ab × 10, Strg × 0,1)'], ['Pos1 / Ende im Maßfeld', 'Kleinster / größter Wert'], ['Pfeiltasten in der Modellansicht', 'Drehen um 15° (Umschalt: verschieben), + / − zoomen'], ['Strg + Plus / Minus / 0', 'Oberfläche größer / kleiner / 100 %'], ['Enter in der Eingabezeile', 'Senden (Umschalt+Enter: neue Zeile)'], ['Strg+V', 'Bild einfügen'], ['?', 'Diese Übersicht'],
+// Gruppiert, Beschreibung links, Taste rechts (UX-057)
+const KEYS: [string, [string, string][]][] = [
+  ['Datei', [['Neues Bauteil', 'Strg+N'], ['Datei öffnen', 'Strg+O'], ['Verknüpfte Datei aktualisieren bzw. als Datei exportieren', 'Strg+S'], ['Als Datei exportieren', 'Strg+Umschalt+S'], ['An den Slicer bzw. 3MF speichern', 'Strg+E'], ['STL speichern', 'Strg+Umschalt+E']]],
+  ['Bearbeiten', [['Rückgängig / Wiederholen', 'Strg+Z / Strg+Y'], ['Maß um einen Schritt ändern', '↑ / ↓'], ['× 10 Schritte', 'Umschalt+↑ / Bild auf'], ['× 0,1 Schritt', 'Strg+↑ / ↓'], ['Kleinster / größter Wert', 'Pos1 / Ende'], ['Eingabe verwerfen', 'Esc']]],
+  ['Werkzeuge', [['Drehen', 'V'], ['Einfügen', 'I'], ['Messen', 'M'], ['Schnitt', 'S'], ['Werkzeug beenden', 'Esc']]],
+  ['Ansicht', [['Iso, Oben, Vorne, Seite', '1 bis 4'], ['Einpassen', 'F'], ['Drehen um 15° (fokussierte Ansicht)', 'Pfeiltasten'], ['Verschieben', 'Umschalt+Pfeil'], ['Zoomen', '+ / −'], ['Oberfläche größer / kleiner / 100 %', 'Strg + Plus / Minus / 0']]],
+  ['Eingabe', [['Senden', 'Enter'], ['Neue Zeile', 'Umschalt+Enter'], ['Bild einfügen', 'Strg+V'], ['Diese Übersicht', '?']]],
 ];
 function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Shell open onClose={onClose} title="Tastenkürzel" testid="shortcuts">
-      <dl className="keys">{KEYS.map(([k, l]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{l}</dd></div>)}</dl>
+      <div className="keys">
+        {KEYS.map(([g, list]) => (
+          <section key={g}><h3>{g}</h3>
+            <dl>{list.map(([l, k]) => <div key={l}><dt>{l}</dt><dd><kbd>{k}</kbd></dd></div>)}</dl>
+          </section>
+        ))}
+      </div>
     </Shell>
   );
 }
@@ -224,7 +233,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       </div>
       <div className="dlg-f">
         <button type="button" className="btn" onClick={cancel}>Abbrechen</button>
-        <button type="button" className="btn primary" onClick={async () => { await save(); onClose(); }} disabled={busy || (useTol && !tolOk)}>Speichern</button>
+        <button type="button" className="btn primary" onClick={async () => { await save(); onClose(); A.notify('Einstellungen gespeichert.', 'ok', { kind: 'settings' }); }} disabled={busy || (useTol && !tolOk)}>Speichern</button>
       </div>
     </Shell>
   );
@@ -259,7 +268,7 @@ function PrinterSetting({ value, onChange }: { value: AppSettings['printer'] | n
           <label key={l} className="tolf"><span>{l}</span><span className="num"><input defaultValue={fmt(value.bed[i], 0)} inputMode="decimal" onChange={(e) => setBed(i, e.target.value)} /><span className="unit">mm</span></span></label>
         ))}</div>
       )}
-      <p className="hint">{value ? 'Die Modellansicht zeigt die Druckplatte in echter Größe; die Prüfung meldet, wenn ein Teil nicht in den Druckraum passt.' : 'Mit einem Drucker zeigt die Modellansicht die echte Plattengröße und prüft, ob das Teil hineinpasst.'}</p>
+      <p className="hint">{value ? 'Die Modellansicht zeigt die Druckplatte in echter Größe; die Prüfung meldet, wenn ein Bauteil nicht in den Druckraum passt.' : 'Mit einem Drucker zeigt die Modellansicht die echte Plattengröße und prüft, ob das Bauteil hineinpasst.'}</p>
     </>
   );
 }
@@ -274,7 +283,7 @@ function ModelSetting({ value, onChange }: { value: string; onChange: (m: string
   const run = async () => { setTest('running'); setTest(await testConnection(value.trim() || null)); };
   return (
     <>
-      <label className="lbl" htmlFor="set-model-sel">Modell</label>
+      <label className="lbl" htmlFor="set-model-sel">KI-Modell</label>
       <div className="inrow">
         <select id="set-model-sel" className="txt" value={custom ? '*' : value} data-testid="model-select"
           onChange={(e) => { setTest(null); if (e.target.value === '*') { setCustom(true); } else { setCustom(false); onChange(e.target.value); } }}>
@@ -331,18 +340,24 @@ function GenLogSetting({ logPrompts, onChange }: { logPrompts: boolean; onChange
   );
 }
 
+/** Meldungsstapel unten links im Modellbereich, über der Eingabezeile (UX-027) */
 export function NoticeBar() {
-  const n = useApp((s) => s.notice);
-  if (!n) return null;
+  const list = useApp((s) => s.notices);
+  if (!list.length) return null;
   return (
-    <div className={`notice ${n.level}`} role={n.level === 'error' ? 'alert' : 'status'} data-testid="notice">
-      <Icon name={n.level === 'error' ? 'warn' : n.level === 'ok' ? 'check' : 'info'} size={14} />
-      <div className="n-main">
-        <span>{n.text}</span>
-        {!!n.details?.length && <details><summary>Details</summary><ul>{n.details.slice(0, 8).map((d, i) => <li key={i}>{d}</li>)}</ul></details>}
-      </div>
-      {n.action && <button type="button" className="btn small" onClick={() => { n.action!.run(); A.dismissNotice(); }}>{n.action.label}</button>}
-      <IconButton icon="x" size={12} label="Meldung schließen" onClick={A.dismissNotice} side="top" />
+    <div className="notices">
+      {list.map((n) => (
+        <div key={n.id} className={`notice ${n.level}`} role={n.level === 'error' ? 'alert' : 'status'} data-testid="notice"
+          onMouseEnter={() => A.pauseNotice(n.id)} onMouseLeave={() => A.resumeNotice(n.id)} onFocus={() => A.pauseNotice(n.id)} onBlur={() => A.resumeNotice(n.id)}>
+          <Icon name={n.level === 'error' ? 'warn' : n.level === 'ok' ? 'check' : 'info'} size={14} />
+          <div className="n-main">
+            <span>{n.text}</span>
+            {!!n.details?.length && <details><summary>Details</summary><ul>{n.details.slice(0, 8).map((d, i) => <li key={i}>{d}</li>)}</ul></details>}
+          </div>
+          {n.action && <button type="button" className="btn small" onClick={() => { n.action!.run(); A.dismissNotice(n.id); }}>{n.action.label}</button>}
+          <IconButton icon="x" size={12} label="Meldung schließen" onClick={() => A.dismissNotice(n.id)} side="top" />
+        </div>
+      ))}
     </div>
   );
 }

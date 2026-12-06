@@ -24,7 +24,7 @@ export function startFresh(title: string): { id: string; title: string } | null 
   void flushAutosave();
   // Eine offene Rückfrage gehört zum bisherigen Bauteil; eine laufende Anfrage bleibt an ihr Bauteil gebunden (UX-066)
   if (s.gen.phase === 'question') genDispatch({ type: 'dismiss' });
-  set({ docId: newDocId(), notice: s.notice?.action ? null : s.notice, history: H.emptyHistory(), assets: {}, title, projectPath: null, fileSnapshot: null, saveState: 'leer', savedAt: null, autosaveError: null, newPartHint: null, compare: null, tool: 'orbit', focusGroup: null, draft: null, unreadable: [], paramErrors: [] });
+  set({ docId: newDocId(), notices: s.notices.filter((x) => !x.action), history: H.emptyHistory(), assets: {}, title, projectPath: null, fileSnapshot: null, saveState: 'leer', savedAt: null, autosaveError: null, newPartHint: null, compare: null, tool: 'orbit', focusGroup: null, draft: null, unreadable: [], paramErrors: [], selection: null });
   return had;
 }
 const backTo = (prev: { id: string; title: string } | null, what: string) => {
@@ -73,7 +73,7 @@ export function legacyJson(history: H.History, assets: Assets, title: string) {
 /** Meldet einen Schreibfehler mit Ursache und dem Ausweg „Als Datei exportieren …“ */
 export function writeFailed(what: string, e: unknown) {
   const msg = e instanceof SaveError ? e.message : (e as Error)?.message ?? String(e);
-  notify(`${what} fehlgeschlagen.`, 'error', { details: [msg], action: { label: 'Als Datei exportieren …', run: () => void save(true) } });
+  notify(`${what} fehlgeschlagen.`, 'error', { kind: 'save', details: [msg], action: { label: 'Als Datei exportieren …', run: () => void save(true) } });
 }
 
 /**
@@ -94,7 +94,7 @@ export async function save(as = false) {
   const path = isDesktop ? target : null;
   set({ projectPath: path, fileSnapshot: s.history });
   if (path) void patchLibrary(s.docId, { origin: path });
-  notify(`${linked ? 'Datei aktualisiert' : 'Als Datei gespeichert'}: ${baseName(target)}`, 'ok');
+  notify(`${linked ? 'Datei aktualisiert' : 'Als Datei gespeichert'}: ${baseName(target)}`, 'ok', { kind: 'save' });
 }
 
 /**

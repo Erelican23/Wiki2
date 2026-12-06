@@ -3,12 +3,13 @@
  */
 import * as Popover from '@radix-ui/react-popover';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { boundsOf } from '../core/geometry';
 import { formatGermanNumber, parseGermanNumber } from '../core/expr';
 import { fitsBed } from '../core/printers';
 import type { PrintCheck } from '../core/checks';
 import { holeDefaultDiameter, holeDiameterSource, holeMaxDiameter } from '../core/holes';
 import { HOLE_STANDARDS } from '../core/model';
-import { PALETTE } from '../core/place';
+import { faceHit, listFaces, PALETTE, type Arrangement } from '../core/place';
 import { Icon } from './icons';
 import * as A from './state/actions';
 import { set, useApp, type Tool } from './state/store';
@@ -24,6 +25,7 @@ export function Stage({ children }: { children?: ReactNode }) {
   const insert = useApp((s) => s.insert);
   const clip = useApp((s) => s.clip);
   const compare = useApp((s) => s.compare);
+  const selection = useApp((s) => s.selection);
   const display = useApp((s) => s.display);
   const fitKey = useApp((s) => s.fitKey);
   const dark = useApp((s) => s.dark);
@@ -46,14 +48,17 @@ export function Stage({ children }: { children?: ReactNode }) {
     return out;
   }, [focused, showOver, checksAll]);
   useEffect(() => { A.registerViewer((v) => viewer.current?.setView(v)); return () => A.registerViewer(null); }, []);
+  // Vergleich an einem älteren Schritt: dieser Stand wird vorübergehend gezeigt (UX-071)
+  const viewTris = compare?.view ?? shown?.triangles ?? null;
+  const viewBox = useMemo(() => (compare?.view ? boundsOf(compare.view) : shown?.result.bbox ?? null), [compare, shown]);
 
   return (
-    <main className={`stage ${tool === 'insert' && shown ? 'inserting' : ''}`} aria-label="Modell">
-      <Viewer ref={viewer} triangles={shown?.triangles ?? null} bbox={shown?.result.bbox ?? null} fitKey={fitKey} stale={stale} dark={dark}
+    <main className={`stage ${tool === 'insert' && shown ? 'inserting' : ''}`} aria-label="Ansicht">
+      <Viewer ref={viewer} triangles={viewTris} bbox={viewBox} fitKey={fitKey} stale={stale} dark={dark}
         showDims={display.dims && tool !== 'cut'} showEdges={display.edges} showGrid={display.grid} ghost={compare?.triangles ?? null}
         clip={tool === 'cut' ? clip : null} measure={tool === 'measure'} onMeasure={(m) => set({ measurement: m })}
-        placing={tool === 'insert' ? insert.item : null} onPlace={(hit, item) => void A.placeAt(hit, item)}
-        bed={bed} fits={!bed || !shown || fitsBed(shown.result.bbox.size, bed) === 'ok'} marks={marks} pin={focused?.at ?? null} />
+        placing={tool === 'insert' ? insert.item : null} onPlace={(hit, item) => void A.placeAt(hit, item)} onSelect={tool === 'orbit' ? A.selectAt : undefined}
+        bed={bed} fits={!bed || !shown || fitsBed(shown.result.bbox.size, bed) === 'ok'} marks={marks} pin={focused?.at ?? selection?.point ?? null} />
       {children}
       {shown && (
         <>
@@ -156,6 +161,76 @@ function InsertFlyout() {
       <div className="pal-grid">{holes.map((it) => <PalItem key={it.id} id={it.id} on={insert.item === it.id} onPick={pick} />)}</div>
       <div className="fly-l">Formen</div>
       <div className="pal-grid">{shapes.map((it) => <PalItem key={it.id} id={it.id} on={insert.item === it.id} onPick={pick} />)}</div>
+      <ArrangeForm />
+      <PlaceByForm />
+    </div>
+  );
+}
+
+/** Anordnung beim Einfügen (UX-025): einzeln, gespiegelt, Reihe, Raster */
+function ArrangeForm() {
+  const ar = useApp((s) => s.insert.arrange);
+  const upd = (p: Partial<Arrangement>) => A.setInsert({ arrange: { ...ar, ...p } });
+  const numIn = (v: number | undefined, onV: (n: number) => void, label: string, tid: string, unit?: string) => (
+    <label><span>{label}</span><span className="num"><input inputMode="decimal" defaultValue={fmt(v ?? 0, 2)} aria-label={label} data-testid={tid}
+      onChange={(e) => { const n = parseGermanNumber(e.target.value); if (Number.isFinite(n) && n > 0) onV(n); }} />{unit && <span className="unit">{unit}</span>}</span></label>
+  );
+  return (
+    <div className="fly-form" data-testid="arrange">
+      <div className="fly-l" id="fly-arr">Anordnung</div>
+      <div className="seg" role="radiogroup" aria-labelledby="fly-arr">
+        {([['single', 'Einzeln'], ['mirror', 'Gespiegelt'], ['row', 'Reihe'], ['grid', 'Raster']] as const).map(([k, l]) => (
+          <button key={k} type="button" role="radio" aria-checked={ar.kind === k} className={ar.kind === k ? 'on' : ''} onClick={() => upd({ kind: k })} data-arrange={k}>{l}</button>
+        ))}
+      </div>
+      {ar.kind !== 'single' && (
+        <div className="fly-row two">
+          <label><span>{ar.kind === 'mirror' ? 'Spiegeln in' : ar.kind === 'row' ? 'Richtung' : 'Erste Richtung'}</span>
+            <select className="txt" value={ar.axis ?? 'X'} onChange={(e) => upd({ axis: e.target.value as 'X' | 'Y' | 'Z' })} data-testid="arrange-axis">
+              {['X', 'Y', 'Z'].map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          </label>
+          {ar.kind !== 'mirror' && numIn(ar.n1, (n) => upd({ n1: Math.round(n) }), 'Anzahl', 'arrange-n1')}
+          {ar.kind !== 'mirror' && numIn(ar.pitch1, (n) => upd({ pitch1: n }), 'Abstand', 'arrange-p1', 'mm')}
+          {ar.kind === 'grid' && numIn(ar.n2, (n) => upd({ n2: Math.round(n) }), 'Anzahl quer', 'arrange-n2')}
+          {ar.kind === 'grid' && numIn(ar.pitch2, (n) => upd({ pitch2: n }), 'Abstand quer', 'arrange-p2', 'mm')}
+        </div>
+      )}
+      {ar.kind === 'mirror' && <div className="fly-hint">Zwei Elemente symmetrisch zur Flächenmitte, mit einem gemeinsamen Abstand. Liegt die Richtung nicht in der Fläche, gilt deren erste Achse.</div>}
+    </div>
+  );
+}
+
+/** Einfügen ohne Maus (UX-024): Fläche wählen, Abstand zur Flächenmitte, Enter oder „Einfügen“ */
+function PlaceByForm() {
+  const shown = useApp((s) => s.shown);
+  const item = useApp((s) => s.insert.item);
+  const faces = useMemo(() => (shown ? listFaces(shown.model, shown.result.scope, shown.triangles) : []), [shown]);
+  const [faceId, setFaceId] = useState<string>('');
+  const [d, setD] = useState(['0', '0']);
+  const face = faces.find((f) => f.id === faceId) ?? faces[0];
+  if (!face) return null;
+  const nums = d.map(parseGermanNumber);
+  const bad = nums.some((n) => Number.isNaN(n));
+  const go = () => { if (!bad) void A.placeAt(faceHit(face, nums[0], nums[1]), item); };
+  const AXN = ['X', 'Y', 'Z'];
+  const key = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  return (
+    <div className="fly-form" data-testid="place-form">
+      <div className="fly-l">Ohne Maus einfügen</div>
+      <label className="fly-row"><span>Fläche</span>
+        <select className="txt" value={face.id} onChange={(e) => setFaceId(e.target.value)} data-testid="place-face">
+          {faces.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+        </select>
+      </label>
+      <div className="fly-row two">
+        {face.others.map((a, k) => (
+          <label key={a}><span>Abstand {AXN[a]}</span>
+            <span className={`num ${Number.isNaN(nums[k]) ? 'err' : ''}`}><input inputMode="decimal" value={d[k]} onChange={(e) => setD(k ? [d[0], e.target.value] : [e.target.value, d[1]])} onKeyDown={key} data-testid={`place-d${k + 1}`} aria-label={`Abstand ${AXN[a]} von der Flächenmitte in mm`} /><span className="unit">mm</span></span>
+          </label>
+        ))}
+      </div>
+      <button type="button" className="btn small" onClick={go} disabled={bad} data-testid="place-go"><Icon name="plus" size={13} />Einfügen</button>
     </div>
   );
 }
@@ -215,11 +290,13 @@ function ClipBar() {
 }
 
 function CompareBar() {
+  const c = useApp((s) => s.compare)!;
   return (
     <div className="bar" data-testid="comparebar">
-      <span><span className="sw now" aria-hidden="true" />Jetzt</span>
-      <span><span className="sw before" aria-hidden="true" />Vorher</span>
-      <button type="button" className="btn small" onClick={A.endCompare}>Vergleich beenden</button>
+      {c.view && <b data-testid="compare-view">Ansicht von Stand {c.after}</b>}
+      <span><span className="sw now" aria-hidden="true" />Stand {c.after}</span>
+      <span><span className="sw before" aria-hidden="true" />Stand {c.before} (vorher)</span>
+      <button type="button" className="btn small" onClick={A.endCompare}>{c.view ? 'Zurück zu aktuell' : 'Vergleich beenden'}</button>
     </div>
   );
 }

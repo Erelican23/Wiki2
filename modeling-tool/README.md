@@ -55,10 +55,11 @@ Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
 
 ## Funktionen
 
-Aufbau „Werkbank“: Kopfzeile oben, **Verlauf** links (einklappbar), **Modell** mit Eingabezeile in der Mitte, **Bauteil** rechts.
+Aufbau „Werkbank“: Kopfzeile oben, **Verlauf** links (einklappbar), **Ansicht** mit Eingabezeile in der Mitte, **Bauteil** rechts.
+Begriffe: [docs/glossar.md](docs/glossar.md). Die Spaltenbreiten lassen sich an den Trennlinien ziehen (oder mit Fokus und Pfeiltasten), 220–420 px, gemerkt.
 Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippen, öffnen, importieren, zuletzt bearbeitet).
 
-- **Kopfzeile:** Projektmenü (Neues Bauteil, Vorlage, Bibliothek, Datei öffnen, Import, Speichern, Als Datei exportieren,
+- **Kopfzeile:** Menü „Datei“ (Neues Bauteil, Vorlage, Bibliothek, Datei öffnen, Import, Speichern, Als Datei exportieren,
   Papierkorb, Tastenkürzel, Einstellungen), Titel mit Speicherstand („Gespeichert · HH:MM“), Rückgängig/Wiederholen, eine feste Primäraktion „An &lt;Slicer&gt;“ (ohne Slicer: „3MF speichern“, Strg+E) mit Menü für 3MF und STL
   (Strg+Umschalt+E). Die Übergabe an den Slicer nutzt je Aufruf einen eigenen Dateinamen; läuft der Slicer schon, bietet die
   Meldung „Im Explorer zeigen“ an. Bei der ersten Übergabe weist ein einmaliger Hinweis auf die Rückfrage von Bambu Studio hin.
@@ -90,7 +91,7 @@ Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippe
 - **Eingabezeile (unter dem Modell):** Änderung beschreiben (Enter sendet), Bild anhängen (Knopf, Strg+V, ins Fenster ziehen),
   „Neues Bauteil“, Claude-Status. Klingt ein Text nach einem neuen Teil, fragt ein Hinweis „Neues Bauteil anlegen“ oder
   „Als Änderung senden“; einen Modusschalter gibt es nicht mehr.
-- **Modell (Mitte):** Werkzeugleiste mit genau einem aktiven Werkzeug: Drehen (V), **Einfügen** (I), **Messen** (M), **Schnitt** (S);
+- **Ansicht (Mitte):** Werkzeugleiste mit genau einem aktiven Werkzeug: Drehen (V), **Einfügen** (I), **Messen** (M), **Schnitt** (S);
   Esc beendet. Oben links Außenmaße, lichte Weite und Druckbarkeits-Plakette, oben rechts Ansichten (1–4, F) und „Anzeige“
   (Maße, Kanten, Druckplatte). Modell in mattem Grau, Petrol für Auswahl, Orange nur für Maße, Messen und Schnitt.
 - **Einfügen:** Ausklapper im Modell mit Schraubengröße M2–M8, **Bohrungsdurchmesser Ø** (vorbelegt mit dem Normwert,
@@ -136,6 +137,19 @@ Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippe
   Tab-Stopp, Pfeiltasten wählen darin. Die fokussierte 3D-Ansicht dreht mit den Pfeiltasten um 15°, verschiebt mit Umschalt
   und zoomt mit + / −. Fokus als 2-px-Umriss, Windows-Kontrastdesigns werden unterstützt, Klickziele mindestens 24 × 24 px.
   Das Fenster startet passend zum Arbeitsbereich und merkt sich Größe, Position und Maximiert-Zustand.
+- **Verlauf im Detail:** Jeder Stand trägt seine Nummer (#4, passend zu „Stand 4“ beim Export). Ein Klick wählt einen
+  Eintrag und zeigt seine Aktionen; Pfeiltasten wechseln, Enter stellt den Stand wieder her. „Vorher zeigen“ vergleicht genau
+  diesen Schritt (Stand n−1 ↔ n), auch an älteren Einträgen; jede Änderung beendet den Vergleich. Die Tooltips von
+  Rückgängig/Wiederholen nennen den Schritt.
+- **Einfügen ohne Maus und Anordnungen:** Im Einfügen-Ausklapper Fläche wählen (z. B. „Oben – Platte, 80 × 50 mm“), Abstand
+  zur Flächenmitte eintippen, Enter. „Anordnung“: einzeln, gespiegelt (zwei Elemente, ein gemeinsamer Abstand), Reihe
+  (Anzahl, Abstand) oder Raster; das Modellformat hat dafür den Knoten `pattern`.
+- **Maßfelder:** Rechnen erst nach 300 ms Tipp-Pause bzw. bei Enter; Rechenausdrücke wie `50+2*0,5` werden als Zahl
+  übernommen. Ein geänderter oder mit Enter bestätigter Vorschlagswert gilt als angegeben. Lange Namen bekommen zwei Zeilen.
+- **Meldungen** stehen unten links über der Eingabezeile, höchstens drei. Meldungen mit Aktion (z. B. „Rückgängig“) bleiben,
+  bis du sie schließt oder weiterarbeitest; Bestätigungen verschwinden nach 5 s (pausiert, solange die Maus darauf ist).
+- **Fläche als Kontext:** Klick auf eine Fläche (Werkzeug Drehen) wählt sie; die Eingabezeile zeigt „Fläche: Oben „Lasche
+  rechts“, 12 × 16 mm, z = 3“, und Claude bekommt Lage, Normale und Größe mit („hier eine M4-Senkbohrung“).
 - **Verlauf:** ab 1360 px Breite offen, darunter zu; die eigene Wahl wird gemerkt. Er öffnet sich nicht von selbst; bei
   geschlossenem Verlauf zeigt die Eingabezeile den Fortschritt. Unter 1200 px liegt er über dem Modell und schließt bei Klick
   ins Modell, Esc oder Fokus in der Eingabezeile.

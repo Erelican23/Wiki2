@@ -14,15 +14,37 @@ export const encCache = new WeakMap<ImportedMesh, StoredMesh>();
 export const enc = (m: ImportedMesh) => { let e = encCache.get(m); if (!e) { e = encodeMesh(m); encCache.set(m, e); } return e; };
 
 // ---------- Rückmeldungen ----------
+// Meldungen mit Aktion bleiben, bis sie geschlossen werden oder am Bauteil weitergearbeitet wird; Bestätigungen
+// verschwinden nach 5 s, Fehler ohne Aktion nach 12 s; beides pausiert bei Maus oder Fokus (UX-027).
 let noticeSeq = 0;
-let noticeTimer: number | undefined;
-export function notify(text: string, level: Notice['level'] = 'info', extra: Partial<Notice> = {}) {
-  const id = ++noticeSeq;
-  set({ notice: { id, text, level, ...extra } });
-  window.clearTimeout(noticeTimer);
-  noticeTimer = window.setTimeout(() => { if (get().notice?.id === id) set({ notice: null }); }, level === 'error' || extra.action ? 9000 : 3500);
+const noticeTimers = new Map<number, number>();
+const lifetime = (n: Notice) => (n.action ? 0 : n.level === 'error' ? 12000 : 5000);
+function scheduleNotice(n: Notice) {
+  window.clearTimeout(noticeTimers.get(n.id));
+  const ms = lifetime(n); if (!ms) return;
+  noticeTimers.set(n.id, window.setTimeout(() => dismissNotice(n.id), ms));
 }
-export const dismissNotice = () => set({ notice: null });
+export function notify(text: string, level: Notice['level'] = 'info', extra: Partial<Notice> = {}) {
+  const n: Notice = { id: ++noticeSeq, text, level, ...extra };
+  set((s) => {
+    let list = s.notices.filter((x) => x.text !== text);
+    if (n.kind && level !== 'error') list = list.filter((x) => !(x.kind === n.kind && x.level === 'error'));
+    list = [...list, n];
+    // höchstens 3; zuerst fallen Meldungen ohne Aktion weg, damit eine Rettungsaktion nicht verdrängt wird
+    while (list.length > 3) { const i = list.findIndex((x) => !x.action); list.splice(i >= 0 ? i : 0, 1); }
+    return { notices: list };
+  });
+  scheduleNotice(n);
+}
+export function dismissNotice(id?: number) {
+  if (id === undefined) { noticeTimers.forEach((t) => window.clearTimeout(t)); noticeTimers.clear(); set({ notices: [] }); return; }
+  window.clearTimeout(noticeTimers.get(id)); noticeTimers.delete(id);
+  set((s) => ({ notices: s.notices.filter((x) => x.id !== id) }));
+}
+export const pauseNotice = (id: number) => { window.clearTimeout(noticeTimers.get(id)); };
+export const resumeNotice = (id: number) => { const n = get().notices.find((x) => x.id === id); if (n) scheduleNotice(n); };
+/** Nächste Aktion am Bauteil: Meldungen mit Aktion (Rückgängig, Zurück zu …) sind dann veraltet */
+export const clearActionNotices = () => { if (get().notices.some((x) => x.action)) set((s) => ({ notices: s.notices.filter((x) => !x.action) })); };
 
 
 // ---------- abgeleitete Werte ----------
@@ -84,6 +106,7 @@ export async function show(snap: H.Snap | null, opts: { fit?: boolean; assets?: 
 export async function commit(entry: Omit<H.HistoryEntry, 'id' | 'time'> & { snap: H.Snap }, opts: { fit?: boolean; assets?: Assets; coalesceMs?: number } = {}): Promise<string[] | null> {
   const errs = await show(entry.snap, opts);
   if (errs) return errs;
-  set((s) => ({ history: H.pushState(s.history, entry, { coalesceMs: opts.coalesceMs }), saveState: 'ungesichert', ...(opts.assets ? { assets: opts.assets } : {}) }));
+  clearActionNotices();
+  set((s) => ({ history: H.pushState(s.history, entry, { coalesceMs: opts.coalesceMs }), saveState: 'ungesichert', compare: null, ...(opts.assets ? { assets: opts.assets } : {}) }));
   return null;
 }

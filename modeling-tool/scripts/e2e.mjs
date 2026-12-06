@@ -64,7 +64,7 @@ await view('Iso');
 await page.evaluate(() => { const v = window.__viewer; v.camera.position.set(48, -30, 25); v.controls.target.set(42, 0, 2); v.camera.zoom = 6; v.camera.updateProjectionMatrix(); v.controls.update(); v.render(); });
 const camBefore = await cam();
 const callsBefore = cliCalls();
-await field('spiel').fill('0,8');
+await field('spiel').fill('0,8'); await field('spiel').press('Enter');
 await page.waitForTimeout(400);
 check('Spiel 0,8 → lichte Weite 51,6 mm', (await derived('lichteWeite')) === '51,6 mm', await derived('lichteWeite'));
 check('Außenmaße 81,6 × 70 × 23 mm (Wand 3 mm, Laschen mitgewandert)', (await dims()).includes('81,6 × 70 × 23 mm'), await dims());
@@ -81,13 +81,13 @@ await page.keyboard.press('Control+y'); await page.waitForTimeout(300);
 check('Strg+Y stellt 0,8 wieder her', (await field('spiel').inputValue()) === '0,8');
 
 // 3) Ungültige Eingabe → letzter gültiger Stand bleibt, Grund wird angezeigt
-await field('lochDurchmesser').fill('15');
+await field('lochDurchmesser').fill('15'); await field('lochDurchmesser').press('Enter');
 await page.waitForTimeout(400);
 const staleText = await page.getByTestId('stale').innerText().catch(() => '');
 check('Ungültiges Maß: Hinweis „letzter gültiger Stand“ mit Grund', /letzten gültigen Stand/.test(staleText) && /Bohrung ist zu groß/.test(staleText), staleText.replace(/\n/g, ' | '));
 check('Vorschau zeigt weiter 81,6 mm', (await dims()).includes('81,6 × 70 × 23'));
 await page.screenshot({ path: join(out, '04-ungueltig.png') });
-await field('lochDurchmesser').fill('4');
+await field('lochDurchmesser').fill('4'); await field('lochDurchmesser').press('Enter');
 await page.waitForTimeout(400);
 check('Nach Korrektur wieder aktuell', (await page.getByTestId('stale').count()) === 0);
 await view('Iso');
@@ -103,15 +103,17 @@ check('Lochbreite bleibt 4 mm', (await field('lochBreite').inputValue()) === '4'
 check('Änderungsliste mit Umbenennung', /Langlochbreite \(4 mm übernommen\)/.test(await page.getByTestId('changes').last().innerText().catch(() => '')), (await page.getByTestId('changes').last().innerText().catch(() => '')).replace(/\n/g, ' | '));
 await view('Oben');
 await page.screenshot({ path: join(out, '05-langloecher-draufsicht.png') });
-await field('langlochLaenge').fill('11,5');
+await field('langlochLaenge').fill('11,5'); await field('langlochLaenge').press('Enter');
 await page.waitForTimeout(400);
 check('Langlochlänge lokal änderbar', (await page.getByTestId('stale').count()) === 0);
 
-// 4b) Vorher/Nachher und Schnittansicht
+// 4b) Vorher/Nachher und Schnittansicht (Aktionen zeigt der ausgewählte Eintrag, UX-019)
+await page.locator('li[data-entry="ai"] .e-title').last().click();
 await page.getByTestId('compare').last().click();
 check('Vorher/Nachher zeigt Vergleichsleiste', await page.getByTestId('comparebar').isVisible());
 await page.screenshot({ path: join(out, '05b-vergleich.png') });
-await page.getByRole('button', { name: 'Vergleich beenden' }).click();
+check('Vergleich an älterem Schritt zeigt genau diesen Stand mit Nummern (UX-071)', /Ansicht von Stand \d+/.test(await page.getByTestId('comparebar').innerText()) && /Stand \d+ \(vorher\)/.test(await page.getByTestId('comparebar').innerText()), (await page.getByTestId('comparebar').innerText()).replace(/\n/g, ' | '));
+await page.getByRole('button', { name: /Vergleich beenden|Zurück zu aktuell/ }).click();
 check('Vergleich lässt sich beenden', (await page.getByTestId('comparebar').count()) === 0);
 await view('Iso');
 await page.getByTestId('tool-cut').click();
@@ -200,7 +202,7 @@ const ids = await page.locator('input[data-param]').evaluateAll((els) => els.map
 check('Abstandshalter hat eigene Parameter', ids.length >= 3 && !ids.includes('spiel'), ids.join(', '));
 check('Abstandshalter Außenmaße 12 × 12 × 10 mm', (await dims()).includes('12 × 12 × 10 mm'), await dims());
 const hoehe = ids.find((i) => /hoehe/i.test(i));
-if (hoehe) { await field(hoehe).fill('25'); await page.waitForTimeout(300); check('Höhe auf 25 mm geändert', (await dims()).includes('12 × 12 × 25 mm'), await dims()); }
+if (hoehe) { await field(hoehe).fill('25'); await field(hoehe).press('Enter'); await page.waitForTimeout(300); check('Höhe auf 25 mm geändert', (await dims()).includes('12 × 12 × 25 mm'), await dims()); }
 await page.screenshot({ path: join(out, '07-abstandshalter.png') });
 
 // 8) Rückfrage (nur mit Test-Double deterministisch)
@@ -259,7 +261,7 @@ await page.mouse.click(vb2.x + vb2.width / 2 + 60, vb2.y + vb2.height / 2);
 await page.waitForTimeout(400);
 check('Klick auf Fläche fügt Langloch ein', (await page.locator('[data-group^="Langloch"]').count()) === 1);
 const xField = page.locator('[data-group^="Senkbohrung M4"] input[data-param$="X"]');
-await xField.fill('-12');
+await xField.fill('-12'); await xField.press('Enter');
 await page.waitForTimeout(300);
 check('Position lässt sich als Parameter ändern', (await page.getByTestId('stale').count()) === 0);
 await page.screenshot({ path: join(out, '10b-elemente.png') });
@@ -281,7 +283,7 @@ await page.waitForTimeout(400);
 const dIn = page.locator('[data-group^="Durchgangsbohrung M3"] input[data-param$="D"]');
 check('Eingefügte Bohrung hat Ø 4,5 mm als änderbares Maß', (await dIn.count()) === 1 && (await dIn.inputValue()) === '4,5', await dIn.inputValue().catch(() => '–'));
 check('Einfügen-Werkzeug bleibt nach dem Klick aktiv', await page.getByTestId('placebar').isVisible());
-await dIn.fill('2,8'); await page.waitForTimeout(400);
+await dIn.fill('2,8'); await dIn.press('Enter'); await page.waitForTimeout(400);
 check('Bohrungsdurchmesser rechts nachträglich änderbar', (await page.getByTestId('stale').count()) === 0);
 await page.keyboard.press('Escape');
 await page.keyboard.press('Escape');
@@ -316,14 +318,14 @@ if (logDir) {
   await page.getByTestId('computing').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(500);
   check('STL-Import: Außenmaße 40 × 30 × 8 mm, Netz geschlossen', (await dims()).includes('40 × 30 × 8 mm') && /geschlossen: Bohrungen/.test(await hist()), await dims());
-  await field('groesseZ').fill('12'); await page.waitForTimeout(1200);
+  await field('groesseZ').fill('12'); await field('groesseZ').press('Enter'); await page.waitForTimeout(1200);
   check('Import auf Maß skalieren: Höhe 12 mm, proportional → 60 × 45 × 12 mm', (await dims()).includes('60 × 45 × 12 mm') && (await field('groesseX').inputValue()) === '60', await dims());
   check('Maßstab wird angezeigt (150 %)', (await derived('massstabZ')) === '150 %', await derived('massstabZ'));
   check('Proportionale Änderung ist ein Verlaufseintrag', /Höhe \(Z\) 12 mm, proportional/.test(await hist()));
   await page.getByTestId('ratio-lock').click();
-  await field('groesseX').fill('80'); await page.waitForTimeout(1200);
+  await field('groesseX').fill('80'); await field('groesseX').press('Enter'); await page.waitForTimeout(1200);
   check('Kettenschloss offen: nur die Breite ändert sich (80 × 45 × 12 mm)', (await dims()).includes('80 × 45 × 12 mm'), await dims());
-  await field('groesseX').fill('60'); await page.waitForTimeout(1200);
+  await field('groesseX').fill('60'); await field('groesseX').press('Enter'); await page.waitForTimeout(1200);
   await page.getByTestId('ratio-lock').click();
   await view('Oben');
   await page.waitForTimeout(200);
@@ -442,12 +444,12 @@ check('Abbrechen nimmt die Vorschau des Farbschemas zurück', (await page.evalua
 
   // UX-002: fehlgeschlagene Sicherung wird sichtbar
   await page.route('**/api/library/*', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 500, body: 'kaputt' }) : r.continue()));
-  await page.locator('input[data-param]').first().fill('33');
+  await page.locator('input[data-param]').first().fill('33'); await page.locator('input[data-param]').first().press('Enter');
   await page.locator('input[data-param]').first().press('Enter');
   await page.waitForTimeout(2000);
   check('Fehlgeschlagene automatische Sicherung zeigt die Kopfzeile innerhalb von 2 s', /fehlgeschlagen/.test(await page.getByTestId('savestate').innerText()), await page.getByTestId('savestate').innerText());
   await page.unroute('**/api/library/*');
-  await page.locator('input[data-param]').first().fill('34');
+  await page.locator('input[data-param]').first().fill('34'); await page.locator('input[data-param]').first().press('Enter');
   await page.locator('input[data-param]').first().press('Enter');
   await page.waitForTimeout(1500);
   check('Nach erfolgreicher Sicherung verschwindet die Warnung', !/fehlgeschlagen/.test(await page.getByTestId('savestate').innerText()));
@@ -487,7 +489,7 @@ check('Abbrechen nimmt die Vorschau des Farbschemas zurück', (await page.evalua
   await page.waitForTimeout(1200); // Sicherung abwarten
   const errsBefore = consoleErrors.length;
   await page.evaluate(() => { window.__msCrash = true; });
-  await page.locator('input[data-param]').first().fill('35');
+  await page.locator('input[data-param]').first().fill('35'); await page.locator('input[data-param]').first().press('Enter');
   await page.getByTestId('crash').waitFor({ timeout: 5000 }).catch(() => {});
   check('Renderfehler zeigt die Fehlerseite statt einer weißen Seite', await page.getByTestId('crash').isVisible().catch(() => false));
   await page.evaluate(() => { window.__msCrash = false; });
@@ -529,7 +531,7 @@ if (logDir) {
   check('„Als neues Bauteil öffnen“ öffnet das Ergebnis', /Langloch/i.test(await page.locator('.ttl-in').inputValue() + ' ' + await hist()), await page.locator('.ttl-in').inputValue());
   // Rückgängig in der Wartezeit
   await loadTpl2('abstandshalter');
-  await page.locator('input[data-param]').first().fill('5');
+  await page.locator('input[data-param]').first().fill('5'); await page.locator('input[data-param]').first().press('Enter');
   await page.locator('input[data-param]').first().press('Enter');
   await page.waitForTimeout(400);
   await prompt().fill('WARTEN Abstandshalter daraus machen');
@@ -772,21 +774,105 @@ if (logDir) {
   check('Pfeil links in der fokussierten Ansicht dreht um 15° (UX-041)', Math.abs(d - 15) < 0.5, `${d.toFixed(2)}°`);
   // Verlauf-Überlagerung bei 1000 × 640 (UX-035)
   await page.setViewportSize({ width: 1000, height: 640 }); await page.waitForTimeout(300);
-  if (!(await page.locator('.hist').count())) await page.getByTestId('history-toggle').click();
+  if (!(await page.locator('aside.hist').count())) await page.getByTestId('history-toggle').click();
   await page.waitForTimeout(300);
-  const hb = await page.locator('.hist').boundingBox(), pb = await page.getByTestId('prompt').boundingBox();
+  const hb = await page.locator('aside.hist').boundingBox(), pb = await page.getByTestId('prompt').boundingBox();
   check('1000 × 640: Eingabezeile bei offenem Verlauf vollständig sichtbar (UX-035)', !!hb && !!pb && hb.y + hb.height <= pb.y + 1 && pb.y + pb.height <= 641, `Verlauf bis ${hb && Math.round(hb.y + hb.height)}, Eingabe ab ${pb && Math.round(pb.y)}`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
-  check('Esc schließt die Verlauf-Überlagerung', (await page.locator('.hist').count()) === 0);
+  check('Esc schließt die Verlauf-Überlagerung', (await page.locator('aside.hist').count()) === 0);
   await page.getByTestId('history-toggle').click(); await page.waitForTimeout(200);
   await page.locator('#prompt-input').focus(); await page.waitForTimeout(200);
-  check('Fokus in der Eingabezeile schließt die Überlagerung', (await page.locator('.hist').count()) === 0);
+  check('Fokus in der Eingabezeile schließt die Überlagerung', (await page.locator('aside.hist').count()) === 0);
   // Verlauf bei 1426 px und leerem Speicher offen (UX-034)
   await page.setViewportSize({ width: 1426, height: 780 });
   await page.evaluate(() => localStorage.removeItem('dk.historyOpen')); await page.reload(); await page.getByTestId('params').waitFor(); await page.waitForTimeout(400);
-  check('1426 px, leerer Speicher: Verlauf offen (UX-034)', (await page.locator('.hist').count()) === 1);
+  check('1426 px, leerer Speicher: Verlauf offen (UX-034)', (await page.locator('aside.hist').count()) === 1);
   await page.screenshot({ path: join(out, '19-1426.png') });
   await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+// 20) Schritt 7: Verlauf, Einfügen ohne Maus, Anordnungen, Maßfelder, Meldungen, Spalten, Kürzel, Fläche als Kontext
+{
+  const tid = (x) => page.getByTestId(x);
+  await page.locator('.readout .val').click().catch(() => {});
+  await page.keyboard.press('Control+n'); await tid('start').waitFor();
+  await tid('project-menu').click(); await tid('menu-templates').click(); await tid('gallery').locator('[data-template="montageplatte"]').click(); await tid('params').waitFor(); await page.waitForTimeout(800);
+  check('Menü heißt „Datei“ (Glossar, UX-052)', (await tid('project-menu').innerText()).trim() === 'Datei');
+  // Einfügen ohne Maus (UX-024)
+  await page.keyboard.press('i'); await tid('palette').waitFor();
+  const faceName = await tid('place-face').evaluate((e) => e.options[e.selectedIndex].text);
+  await tid('place-d1').focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(500);
+  const grp = page.locator('[data-group^="Durchgangsbohrung M3"]');
+  check('M3-Durchgang nur mit Tastatur mittig auf die Oberseite (UX-024)', /^Oben – Platte/.test(faceName) && (await grp.count()) === 1 && (await grp.locator('input[data-param$="X"]').inputValue()) === '0', faceName);
+  // Gespiegelt (UX-025)
+  await tid('arrange').locator('[data-arrange="mirror"]').click();
+  await tid('place-go').click(); await page.waitForTimeout(600);
+  const g2 = page.locator('[data-group^="Durchgangsbohrung M3 2"]');
+  const g2params = await g2.locator('input[data-param]').evaluateAll((els) => els.map((e) => e.dataset.param));
+  check('Gespiegelt: ein Klick, ein gemeinsamer Abstandsparameter (UX-025)', g2params.filter((x) => /X$/.test(x)).length === 1 && /gespiegelt/.test(await g2.innerText()), g2params.join(','));
+  // Reihe
+  await tid('arrange').locator('[data-arrange="row"]').click();
+  await tid('arrange-n1').fill('4'); await tid('place-d2').fill('12'); await tid('place-go').click(); await page.waitForTimeout(800);
+  const g3 = await page.locator('[data-group^="Durchgangsbohrung M3 3"]').innerText();
+  check('Reihe mit 4 Bohrungen hat „Anzahl“ und „Abstand“', /Anzahl/.test(g3) && /Abstand in X/.test(g3), g3.replace(/\n/g, ' | '));
+  await tid('arrange').locator('[data-arrange="single"]').click();
+  await page.keyboard.press('Escape');
+  // Verlauf: Nummern, Auswahl, Tastatur (UX-042, UX-019)
+  const nums = await page.locator('[data-testid="state-num"]').allInnerTexts();
+  check('Jeder Stand im Verlauf hat eine Nummer (UX-042)', nums.length >= 4 && nums[0] === '#1' && nums.at(-1) === `#${nums.length}`, nums.join(' '));
+  const visibleActs = await page.locator('aside.hist .e-acts').count();
+  await page.locator('aside.hist li[data-id]').first().click();
+  const actsAfter = await page.locator('aside.hist li[data-id]').first().locator('.e-acts').isVisible();
+  await page.keyboard.press('ArrowDown');
+  const selId = await page.evaluate(() => document.activeElement?.getAttribute('data-id'));
+  const secondId = await page.locator('aside.hist li[data-id]').nth(1).getAttribute('data-id');
+  check('Ausgewählter Eintrag zeigt „Zurück zu hier“ ohne Hover, Pfeil wechselt (UX-019)', visibleActs <= 1 && actsAfter && selId === secondId, `Aktionen vorher ${visibleActs}, nach Klick ${actsAfter}, Pfeil → ${selId === secondId}`);
+  // Rückgängig nennt den Schritt (UX-054)
+  const undoLabel = await tid('undo').getAttribute('aria-label');
+  check('Rückgängig nennt den Schritt (UX-054)', /^Rückgängig: Durchgangsbohrung M3 3/.test(undoLabel ?? ''), undoLabel);
+  // Maßfelder: Tipp-Pause und Ausdrücke (UX-039, UX-060)
+  const L = field('laenge');
+  await L.click(); await L.fill('');
+  for (const ch of '0,5') { await page.keyboard.type(ch); await page.waitForTimeout(150); }
+  const errWhileTyping = await page.locator('[data-field="laenge"] .msg').count();
+  await page.keyboard.press('Escape'); await page.keyboard.press('Control+a'); await page.keyboard.type('50+2*0,5'); await page.keyboard.press('Enter'); await page.waitForTimeout(600);
+  check('Tippen „0,5“ mit 150 ms Abstand zeigt keine Fehlermeldung (UX-039)', errWhileTyping === 0);
+  check('„50+2*0,5“ setzt 51 mm (UX-060)', (await L.inputValue()) === '51', await L.inputValue());
+  // Meldungen (UX-027)
+  await page.getByRole('button', { name: /„Durchgangsbohrung M3 3“ entfernen/ }).click();
+  await page.waitForTimeout(6000);
+  const undoNotice = page.getByTestId('notice').filter({ hasText: 'entfernt' });
+  const still = await undoNotice.isVisible();
+  await tid('project-menu').click(); await tid('menu-settings').click(); await tid('settings-dialog').waitFor();
+  await page.getByRole('button', { name: 'Speichern' }).click(); await page.waitForTimeout(300);
+  const both = (await undoNotice.isVisible()) && (await page.getByTestId('notice').filter({ hasText: 'Einstellungen gespeichert' }).isVisible());
+  const nb = await undoNotice.boundingBox(), vb = await tid('viewer').boundingBox();
+  check('Meldung mit Aktion bleibt (6 s) und wird von der nächsten nicht verdrängt; Einstellungen geben Rückmeldung (UX-027)', still && both, `nach 6 s ${still}, Stapel ${both}`);
+  check('Meldungen verdecken nicht die Modellmitte', !!nb && !!vb && nb.x + nb.width < vb.x + vb.width / 2 + 40, nb && vb ? `${Math.round(nb.x + nb.width)} < ${Math.round(vb.x + vb.width / 2)}` : '');
+  // Spaltenbreite per Tastatur, bleibt nach Neustart (UX-058)
+  await tid('splitter-insp').focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft');
+  const w1 = Math.round((await page.locator('aside.insp').boundingBox()).width);
+  await page.reload(); await tid('params').waitFor(); await page.waitForTimeout(400);
+  const w2 = Math.round((await page.locator('aside.insp').boundingBox()).width);
+  check('Bauteil-Spalte per Tastatur breiter, bleibt nach Neustart (UX-058)', w1 === 352 && w2 === 352, `${w1} / ${w2}`);
+  await page.evaluate(() => { localStorage.removeItem('ms.inspW'); document.documentElement.style.removeProperty('--insp-w'); });
+  // Kürzel gruppiert (UX-057)
+  await page.locator('.readout .val').click(); await page.keyboard.press('?'); await tid('shortcuts').waitFor();
+  const groups = await tid('shortcuts').locator('h3').allInnerTexts();
+  check('Kürzelübersicht in Gruppen (UX-057)', groups.join(',') === 'Datei,Bearbeiten,Werkzeuge,Ansicht,Eingabe', groups.join(','));
+  await page.keyboard.press('Escape');
+  // Fläche als Kontext (UX-040)
+  const vb2 = await tid('viewer').boundingBox();
+  await page.mouse.click(vb2.x + vb2.width / 2, vb2.y + vb2.height / 2); await page.waitForTimeout(300);
+  const chip = await tid('selection').innerText().catch(() => '');
+  check('Klick auf eine Fläche zeigt den Kontext-Chip (UX-040)', /Fläche: Oben/.test(chip), chip);
+  if (logDir && chip) {
+    await page.locator('#prompt-input').fill('hier eine M4-Senkbohrung'); await page.getByTestId('send').click();
+    await page.getByTestId('progress').first().waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
+    const lp = JSON.parse(readFileSync(join(logDir, readdirSync(logDir).sort().at(-1)), 'utf8')).prompt;
+    check('Der Prompt enthält die gewählte Fläche', /Der Nutzer hat im Modell eine Fläche gewählt: Oben/.test(lp));
+  }
+  await page.screenshot({ path: join(out, '20-schritt7.png') });
 }
 
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));

@@ -12,7 +12,7 @@
 .k-export .e-ic { background: var(--ok-weak); color: var(--ok); }
 .e.error .e-ic { background: var(--err-weak); color: var(--err); }
 .e-main { flex: 1; min-width: 0; }
-.e-title { font-weight: 600; overflow-wrap: anywhere; }
+.e-title { font-weight: 600; overflow-wrap: break-word; hyphens: auto; }
 .e.error .e-title { color: var(--err); }
 .e-detail { font-size: var(--fs-caption); color: var(--text-3); }
 .e-time { font-size: var(--fs-caption); color: var(--text-3); flex: none; padding-top: 2px; }
@@ -29,7 +29,10 @@
 .diff .k.geaendert, .diff .k.umbenannt { color: var(--accent-ink); }
 .diff .keep { color: var(--text-3); }
 .e-acts { display: flex; gap: 4px; margin: 6px 0 0 26px; flex-wrap: wrap; }
-.e:not(.current):not(:hover):not(:focus-within) > .e-acts { opacity: 0; }
+.e { cursor: default; }
+.e.sel:not(.current) { background: var(--panel-2); }
+.e:focus-visible { outline-offset: -2px; }
+.e-num { color: var(--text-3); font-weight: 400; font-variant-numeric: tabular-nums; margin-right: 6px; }
 .e-more { margin: 6px 0 0 30px; font-size: var(--fs-caption); color: var(--text-2); }
 .e-more summary, details summary { cursor: pointer; color: var(--text-3); font-size: var(--fs-caption); }
 .e-more ul, .notice ul, .start-err ul { margin: 4px 0 0; padding-left: 16px; }

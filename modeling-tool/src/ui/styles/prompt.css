@@ -51,3 +51,6 @@
 .start-err .e-acts { margin-top: 6px; }
 .strip-busy { border: 1px solid var(--line-2); background: var(--panel); border-radius: var(--r2); margin-bottom: 8px; box-shadow: var(--shadow); max-height: 40vh; overflow: auto; }
 .strip-busy .e { border-left: 0; }
+.sel-chip { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; padding: 2px 4px 2px 10px; border: 1px solid var(--accent); border-radius: 999px; background: var(--accent-weak); color: var(--accent-ink); width: fit-content; max-width: 100%; }
+.sel-chip > span:not(.small) { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sel-chip .small { color: var(--text-3); }

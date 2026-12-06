@@ -1,5 +1,6 @@
 const P: Record<string, string> = {
   cube: 'M12 2 3 7v10l9 5 9-5V7z|m3 7 9 5 9-5M12 12v10',
+  target: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z|M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z|M12 11.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1z',
   top: 'M4 4h16v16H4z|M4 12h16',
   front: 'M4 8h16v12H4z|M8 8V4h8v4',
   side: 'M4 20V8l6-4h10v12l-6 4z|M14 20V8m0 0H4m10 0 6-4',

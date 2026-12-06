@@ -97,7 +97,7 @@ function NewPartHint() {
   return (
     <div className="np-hint" role="alert" data-testid="newpart-hint">
       <Icon name="info" size={14} />
-      <span>Das klingt nach einem neuen Bauteil. Das jetzige wird geschlossen und unter Projekt → Geschlossene Bauteile aufbewahrt.</span>
+      <span>Das klingt nach einem neuen Bauteil. Das jetzige bleibt in der Bibliothek.</span>
       <button type="button" className="btn small primary" onClick={() => void A.send(hint, { mode: 'new' })} data-testid="newpart-yes">Neues Bauteil anlegen</button>
       <button type="button" className="btn small" onClick={() => void A.send(hint, { mode: 'change' })} data-testid="newpart-no">Als Änderung senden</button>
       <IconButton icon="x" size={12} label="Hinweis schließen" onClick={() => set({ newPartHint: null })} />
@@ -122,6 +122,19 @@ export function OfferCard() {
   );
 }
 
+/** Gewählte Fläche als Kontext für den nächsten Wunsch, entfernbar (UX-040) */
+function SelectionChip() {
+  const sel = useApp((s) => s.selection);
+  if (!sel) return null;
+  return (
+    <div className="sel-chip" data-testid="selection">
+      <Icon name="target" size={13} /><span>Fläche: {sel.text}</span>
+      <span className="small">„hier“ im Text meint diese Fläche</span>
+      <IconButton icon="x" size={12} label="Auswahl aufheben" onClick={() => set({ selection: null })} />
+    </div>
+  );
+}
+
 export function PromptStrip() {
   const text = useApp((s) => s.prompt);
   const busy = useApp((s) => !!s.busy);
@@ -138,7 +151,7 @@ export function PromptStrip() {
     const el = strip.current; if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--strip-h', `${el.offsetHeight}px`));
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); document.documentElement.style.removeProperty('--strip-h'); };
   }, []);
   return (
     <section className="prompt" data-testid="prompt" aria-label="Eingabe an Claude" ref={strip}>
@@ -147,6 +160,7 @@ export function PromptStrip() {
       {busy && !historyOpen && <div className="strip-busy"><Busy compact /></div>}
       <OfferCard />
       <NewPartHint />
+      <SelectionChip />
       <div className="prompt-row">
         {!historyOpen && <IconButton icon="history" label="Verlauf einblenden" onClick={A.toggleHistory} side="top" data-testid="history-toggle" />}
         <IconButton icon="image" label="Skizze oder Foto anhängen (auch Einfügen mit Strg+V)" onClick={() => void A.pickImage()} disabled={busy} side="top" />

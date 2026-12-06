@@ -54,6 +54,8 @@ export type GeoNode =
   | { type: 'translate'; offset: Vec3; children: GeoNode[]; label?: string }
   | { type: 'rotate'; angles: Vec3; children: GeoNode[]; label?: string }
   | { type: 'union'; children: GeoNode[]; label?: string }
+  /** Lineare Anordnung (Reihe/Raster): Kopien bei i·step (+ j·step2), count/count2 werden gerundet, 1–100 */
+  | { type: 'pattern'; count: Value; step: Vec3; count2?: Value; step2?: Vec3; children: GeoNode[]; label?: string }
   | { type: 'subtract'; children: GeoNode[]; label?: string };
 
 export interface ModelDoc {
@@ -90,6 +92,7 @@ const NODE_KEYS: Record<string, string[]> = {
   translate: ['type', 'offset', 'children', 'label'],
   rotate: ['type', 'angles', 'children', 'label'],
   union: ['type', 'children', 'label'],
+  pattern: ['type', 'count', 'step', 'count2', 'step2', 'children', 'label'],
   subtract: ['type', 'children', 'label'],
 };
 
@@ -215,8 +218,13 @@ export function validateModelDoc(doc: unknown, opts: { meshRefs?: string[] } = {
         break;
       case 'translate': vec(n.offset, `${w}.offset`); break;
       case 'rotate': vec(n.angles, `${w}.angles`); break;
+      case 'pattern':
+        checkExpr(n.count, `${w}.count`, known); vec(n.step, `${w}.step`);
+        if ((n.count2 === undefined) !== (n.step2 === undefined)) errs.push(`${w} (pattern): count2 und step2 nur zusammen`);
+        if (n.count2 !== undefined) { checkExpr(n.count2, `${w}.count2`, known); vec(n.step2, `${w}.step2`); }
+        break;
     }
-    if (['translate', 'rotate', 'union', 'subtract', 'hull'].includes(t)) {
+    if (['translate', 'rotate', 'union', 'subtract', 'hull', 'pattern'].includes(t)) {
       const ch = n.children;
       if (!Array.isArray(ch) || ch.length === 0) { errs.push(`${w} (${t}): children muss eine nicht leere Liste sein`); return; }
       if (t === 'subtract' && ch.length < 2) errs.push(`${w} (subtract): mindestens 2 Kinder nötig (Grundkörper, dann abzuziehende Körper)`);

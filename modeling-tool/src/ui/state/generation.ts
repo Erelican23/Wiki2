@@ -79,7 +79,7 @@ export async function send(text: string, opts: { mode?: 'new' | 'change'; allowS
   const prot = isChange ? protectedFor(snap!.model, values, snap!.locked, question ? question.originalPrompt : t) : [];
   const clarification = question ? { originalPrompt: question.originalPrompt, questions: question.questions, answers } : undefined;
   const body = isChange
-    ? { prompt: question ? question.originalPrompt : t, model: snap!.model, values, locked: snap!.locked, protected: prot, clarification, allowSuggestions: opts.allowSuggestions, image: s.image?.dataUrl, meshes: meshInfo(snap!.model) }
+    ? { prompt: question ? question.originalPrompt : t, model: snap!.model, values, locked: snap!.locked, protected: prot, clarification, allowSuggestions: opts.allowSuggestions, image: s.image?.dataUrl, meshes: meshInfo(snap!.model), ...(s.selection ? { selection: s.selection } : {}) }
     : question
       ? { prompt: t || 'Bitte fehlende Maße als Vorschlagswerte ergänzen.', clarification, allowSuggestions: opts.allowSuggestions, image: s.image?.dataUrl }
       : { prompt: t, allowSuggestions: opts.allowSuggestions, image: s.image?.dataUrl };

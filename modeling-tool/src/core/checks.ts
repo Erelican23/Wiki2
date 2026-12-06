@@ -157,7 +157,7 @@ export function runChecks(t: Float32Array, bodies: number, minZ: number, opts: C
   const out: PrintCheck[] = [];
   out.push(bodies === 1
     ? { id: 'bodies', ok: true, level: 'ok', text: 'Ein zusammenhängender Körper' }
-    : { id: 'bodies', ok: false, level: 'warn', text: `${bodies} getrennte Teile – sind alle Elemente verbunden?` });
+    : { id: 'bodies', ok: false, level: 'warn', text: `${bodies} getrennte Körper – sind alle Elemente verbunden?` });
 
   const n = t.length / 9;
   let bottom = 0;
@@ -171,7 +171,7 @@ export function runChecks(t: Float32Array, bodies: number, minZ: number, opts: C
     else if (nz < cosLimit && zc > minZ + 0.2 && area > 1e-9) down.push(i);
   }
   if (Math.abs(minZ) > 1e-3) out.push({ id: 'plate', ok: false, level: 'warn', text: `Unterseite liegt nicht auf z = 0 (z = ${minZ.toFixed(2)} mm). Im Slicer auf die Platte legen.` });
-  else if (bottom < 1) out.push({ id: 'plate', ok: false, level: 'warn', text: 'Kaum Auflagefläche auf der Druckplatte. Teil auf eine größere, flache Seite drehen oder einen Rand (Brim) drucken.' });
+  else if (bottom < 1) out.push({ id: 'plate', ok: false, level: 'warn', text: 'Kaum Auflagefläche auf der Druckplatte. Bauteil auf eine größere, flache Seite drehen oder einen Rand (Brim) drucken.' });
   else out.push({ id: 'plate', ok: true, level: 'ok', text: `Liegt flach auf der Druckplatte (${Math.round(bottom)} mm² Auflage)` });
 
   // Überhänge als zusammenhängende Flächen bewerten (UX-047): Bohrungsdecken bis Ø 8 mm und Brücken bis 10 mm
@@ -198,7 +198,7 @@ export function runChecks(t: Float32Array, bodies: number, minZ: number, opts: C
   const pick = (ids: number[]) => { const m = new Float32Array(ids.length * 9); ids.forEach((i, k) => m.set(t.subarray(i * 9, i * 9 + 9), k * 9)); return m; };
   out.push(overArea < 4
     ? { id: 'overhang', ok: true, level: 'ok', text: `Keine Überhänge über ${opts.overhangAngle}°` }
-    : { id: 'overhang', ok: false, level: 'warn', text: `Überhänge über ${opts.overhangAngle}°: ca. ${Math.round(overArea)} mm². Im Slicer Stützen einschalten oder das Teil so drehen, dass die Fläche nach oben zeigt.`, at: overAt, marks: pick(overTris) });
+    : { id: 'overhang', ok: false, level: 'warn', text: `Überhänge über ${opts.overhangAngle}°: ca. ${Math.round(overArea)} mm². Im Slicer Stützen einschalten oder das Bauteil so drehen, dass die Fläche nach oben zeigt.`, at: overAt, marks: pick(overTris) });
   if (bridge) out.push({ id: 'bridge', ok: false, level: 'warn', text: `Brücke über ${bridge.span.toLocaleString('de-DE', { maximumFractionDigits: 0 })} mm. Über ${BRIDGE_OK} mm hängt die Unterseite oft durch; Stützen einschalten oder die Spannweite verkürzen.`, at: bridge.at, marks: pick(bridge.tris) });
 
   if (opts.bed && opts.size) {
@@ -207,7 +207,7 @@ export function runChecks(t: Float32Array, bodies: number, minZ: number, opts: C
     out.push(f === 'ok' ? { id: 'bed', ok: true, level: 'ok', text: `Passt in den Druckraum (${b})` }
       : f === 'rotate' ? { id: 'bed', ok: false, level: 'warn', text: `Passt nur um 90° gedreht in den Druckraum (${b}). Im Slicer um Z drehen.` }
       : f === 'diagonal' ? { id: 'bed', ok: false, level: 'warn', text: `Passt nur schräg auf die Platte (${b}). Im Slicer um Z drehen, bis es passt.` }
-      : { id: 'bed', ok: false, level: 'warn', text: `Passt nicht in den Druckraum (${b}). Teil kleiner machen oder teilen.` });
+      : { id: 'bed', ok: false, level: 'warn', text: `Passt nicht in den Druckraum (${b}). Bauteil kleiner machen oder teilen.` });
   }
 
   const wall = minWallThickness(t);

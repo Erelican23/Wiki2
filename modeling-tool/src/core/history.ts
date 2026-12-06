@@ -108,6 +108,16 @@ export function restoreTo(h: History, id: string): History {
   return pushState(h, { kind: 'restore', title: `Zurück zu „${target.title}“`, snap: target.snap });
 }
 
+/** Nummer eines Zustands („Stand N“, ab 1), passend zu den Export-Einträgen (UX-042); 0 = kein Zustand */
+export function stateNumber(h: History, i: number): number {
+  if (!h.entries[i]?.snap) return 0;
+  let n = 0; for (let k = 0; k <= i; k++) if (h.entries[k].snap) n++;
+  return n;
+}
+/** Titel des Schritts, den Rückgängig bzw. Wiederholen beträfe (UX-054) */
+export function undoTitle(h: History): string | null { return h.cursor >= 0 ? h.entries[h.cursor]?.title ?? null : null; }
+export function redoTitle(h: History): string | null { const i = stateIdx(h).find((k) => k > h.cursor); return i === undefined ? null : h.entries[i].title; }
+
 /** Der Zustand vor einem Eintrag (für „Vergleichen“) */
 export function before(h: History, id: string): Snap | null {
   const i = h.entries.findIndex((e) => e.id === id);

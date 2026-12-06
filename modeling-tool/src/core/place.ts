@@ -11,7 +11,9 @@ import { HOLE_TABLE, holeDefaultDiameter, holeMaxDiameter, type HoleProfile } fr
 import { HOLE_STANDARDS, validateModelDoc, type GeoNode, type HoleDirection, type HoleKind, type HoleStandard, type ModelDoc, type Param } from './model';
 
 export type ElementKind = 'hole' | 'rundloch' | 'langloch' | 'tasche' | 'zapfen';
-export interface ElementSpec { kind: ElementKind; holeKind?: HoleKind; standard?: HoleStandard; /** eigener Bohrungsdurchmesser in mm (sonst Normwert) */ diameter?: number }
+/** Anordnung beim Einfügen (UX-025): gespiegelt an der Flächenmitte, Reihe oder Raster mit gemeinsamen Maßen */
+export interface Arrangement { kind: 'single' | 'mirror' | 'row' | 'grid'; axis?: 'X' | 'Y' | 'Z'; n1?: number; n2?: number; pitch1?: number; pitch2?: number }
+export interface ElementSpec { kind: ElementKind; holeKind?: HoleKind; standard?: HoleStandard; /** eigener Bohrungsdurchmesser in mm (sonst Normwert) */ diameter?: number; arrange?: Arrangement }
 
 export interface PaletteItem { id: string; label: string; hint: string; spec: ElementSpec; icon: string }
 export const PALETTE: PaletteItem[] = [
@@ -32,6 +34,8 @@ export interface DropHit {
   normal: [number, number, number];
   /** Materialstärke unter dem Punkt entgegen der Normalen (per Raycast), falls bekannt */
   thickness?: number;
+  /** Abstände wurden eingetippt: nicht auf Raster oder Mittellinie einrasten */
+  exact?: boolean;
 }
 
 type Axis = 0 | 1 | 2;
@@ -170,6 +174,58 @@ export function findFace(doc: ModelDoc, scope: Record<string, number>, hit: Drop
   }
   return { error: 'Diese Fläche lässt sich keinem Grundkörper zuordnen (z. B. schräg, gerundet oder Teil einer Bohrung). Lege das Element auf eine ebene Seite eines Quaders oder die Stirnseite eines Zylinders.' };
 }
+/** Fläche zur Auswahl ohne Maus (UX-024) */
+export interface FaceOption { id: string; name: string; axis: Axis; sign: 1 | -1; center: [number, number, number]; others: [Axis, Axis]; size: [number, number]; thickness?: number }
+const SIDE: Record<string, string> = { '2,1': 'Oben', '2,-1': 'Unten', '1,-1': 'Vorne', '1,1': 'Hinten', '0,-1': 'Links', '0,1': 'Rechts' };
+
+/** Liegt ein Punkt der Ebene auf der sichtbaren Oberfläche (ein Dreieck mit gleicher Normale enthält ihn)? */
+function onSurface(t: Float32Array, axis: Axis, sign: 1 | -1, plane: number, p: [number, number, number]): boolean {
+  const [u, v] = ([0, 1, 2] as Axis[]).filter((k) => k !== axis);
+  for (let i = 0; i < t.length; i += 9) {
+    if (Math.abs(t[i + axis] - plane) > 0.02 || Math.abs(t[i + 3 + axis] - plane) > 0.02 || Math.abs(t[i + 6 + axis] - plane) > 0.02) continue;
+    const ax = t[i + u], ay = t[i + v], bx = t[i + 3 + u], by = t[i + 3 + v], cx = t[i + 6 + u], cy = t[i + 6 + v];
+    // Normale aus dem Umlaufsinn (Rechtssystem u, v, axis)
+    const cr = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    const ns = (axis === 1 ? -1 : 1) * Math.sign(cr); // (u, v) = (x, z) für axis y kehrt die Orientierung um
+    if (ns !== sign) continue;
+    const px = p[u], py = p[v];
+    const d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by), d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy), d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+    const neg = d1 < -1e-9 || d2 < -1e-9 || d3 < -1e-9, pos = d1 > 1e-9 || d2 > 1e-9 || d3 > 1e-9;
+    if (!(neg && pos)) return true;
+  }
+  return false;
+}
+
+/** Sichtbare, ebene Außenflächen der Grundkörper mit lesbarem Namen („Oben – Grundplatte, 80 × 50 mm“) */
+export function listFaces(doc: ModelDoc, scope: Record<string, number>, triangles: Float32Array): FaceOption[] {
+  const out: FaceOption[] = [];
+  const seen = new Set<string>();
+  for (const f of collectFaces(doc, scope)) {
+    if (f.thickness === undefined) continue; // nur Außenseiten positiver Körper
+    const others = ([0, 1, 2] as Axis[]).filter((k) => k !== f.axis) as [Axis, Axis];
+    const c: [number, number, number] = [0, 0, 0];
+    c[f.axis] = f.plane; for (const a of others) c[a] = f.center[a];
+    // Mitte oder ein Punkt daneben muss sichtbar sein (in der Mitte kann schon eine Bohrung sitzen)
+    const probes = [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].map(([a, b]) => { const p: [number, number, number] = [...c]; p[others[0]] += a * f.size[others[0]]; p[others[1]] += b * f.size[others[1]]; return p; });
+    if (!probes.some((p) => onSurface(triangles, f.axis, f.sign, f.plane, p))) continue;
+    const key = `${f.axis}|${f.sign}|${c.map((x) => x.toFixed(2)).join(',')}`;
+    if (seen.has(key)) continue; seen.add(key);
+    const size: [number, number] = [f.size[others[0]], f.size[others[1]]];
+    const dims = f.round ? `Ø ${formatGermanNumber(size[0], 1)} mm` : `${formatGermanNumber(size[0], 1)} × ${formatGermanNumber(size[1], 1)} mm`;
+    out.push({ id: key, name: `${SIDE[`${f.axis},${f.sign}`]}${f.label ? ` – ${f.label}` : ''}, ${dims}`, axis: f.axis, sign: f.sign, center: c, others, size, thickness: f.thickness });
+  }
+  const order = ['Oben', 'Vorne', 'Rechts', 'Hinten', 'Links', 'Unten'];
+  return out.sort((a, b) => order.indexOf(a.name.split(/[ ,]/)[0]) - order.indexOf(b.name.split(/[ ,]/)[0]) || b.size[0] * b.size[1] - a.size[0] * a.size[1]);
+}
+
+/** Trefferpunkt aus Fläche und Abstand zur Flächenmitte (erste, zweite Achse der Fläche) */
+export function faceHit(f: FaceOption, d1: number, d2: number): DropHit {
+  const p: [number, number, number] = [...f.center];
+  p[f.others[0]] += d1; p[f.others[1]] += d2;
+  const n: [number, number, number] = [0, 0, 0]; n[f.axis] = f.sign;
+  return { point: p, normal: n, thickness: f.thickness, exact: true };
+}
+
 const area = (f: Face) => Object.values(f.size).reduce((p, q) => p * q, 1);
 const hasMesh = (n: GeoNode): boolean => n.type === 'mesh' || ('children' in n && n.children.some(hasMesh));
 
@@ -210,8 +266,8 @@ export function placeElement(doc: ModelDoc, values: Record<string, number>, scop
   // Position: Abstand von der Flächenmitte (bzw. absolut auf Netzen)
   const posIds: Record<number, string> = {};
   for (const a of others) {
-    let off = snap(hit.point[a] - face.center[a]) + 0; // + 0: keine -0
-    if (Math.abs(hit.point[a] - face.center[a]) < 1.5 && !isMesh) off = 0; // rastet auf der Mittellinie ein
+    let off = hit.exact ? Math.round((hit.point[a] - face.center[a]) * 1000) / 1000 + 0 : snap(hit.point[a] - face.center[a]) + 0; // + 0: keine -0
+    if (!hit.exact && Math.abs(hit.point[a] - face.center[a]) < 1.5 && !isMesh) off = 0; // rastet auf der Mittellinie ein
     const id = `${P}${AXU[a]}`;
     const lim = isMesh ? undefined : `${face.sizeExpr[a]} / 2 - ${fmtNum(footprint)}`;
     posIds[a] = add({ id, label: isMesh ? `Position ${AXU[a]}` : `Abstand ${AXU[a]} von Flächenmitte`, unit: 'mm', value: off, step: 0.5, ...(lim ? { min: `-(${lim})`, max: lim } : {}) });
@@ -296,6 +352,41 @@ export function placeElement(doc: ModelDoc, values: Record<string, number>, scop
     }
   }
 
+  // Anordnung: eine Gruppe mit gemeinsamen Maßen (UX-025)
+  const ar = spec.arrange;
+  let arrText = '';
+  if (ar && ar.kind !== 'single') {
+    const ai = others.find((a) => AXU[a] === ar.axis) ?? others[0];
+    const bi = others.find((a) => a !== ai)!;
+    if (ar.kind === 'mirror') {
+      const pid = posIds[ai];
+      const p = params.find((x) => x.id === pid)!;
+      if (Math.abs(p.value) < 1e-9) p.value = Math.max(1, snap(isMesh ? 10 : face.size[ai] / 4));
+      p.label = `Abstand ${AXU[ai]} von der Mitte (gespiegelt)`;
+      const mirrored = JSON.parse(JSON.stringify(node).replace(new RegExp(`\\b${pid}\\b`, 'g'), `(-${pid})`)) as GeoNode;
+      node = { type: 'union', children: [node, mirrored], label: group };
+      arrText = `, gespiegelt in ${AXU[ai]}`;
+    } else {
+      const n1 = Math.max(1, Math.round(ar.n1 ?? 4)), p1 = ar.pitch1 ?? 10;
+      const c1 = add({ id: `${P}Anzahl${AXU[ai]}`, label: ar.kind === 'row' ? 'Anzahl' : `Anzahl in ${AXU[ai]}`, unit: '', value: n1, min: 1, max: 50, step: 1, integer: true });
+      const s1 = add({ id: `${P}Abstand${AXU[ai]}`, label: `Abstand in ${AXU[ai]}`, unit: 'mm', value: p1, min: 0.5, step: 0.5 });
+      const step: [Value, Value, Value] = [0, 0, 0]; step[ai] = s1;
+      const shift: [Value, Value, Value] = [0, 0, 0]; shift[ai] = `-(${c1} - 1) * ${s1} / 2`;
+      let pat: GeoNode = { type: 'pattern', count: c1, step, children: [], label: group };
+      if (ar.kind === 'grid') {
+        const n2 = Math.max(1, Math.round(ar.n2 ?? 2)), p2 = ar.pitch2 ?? p1;
+        const c2 = add({ id: `${P}Anzahl${AXU[bi]}`, label: `Anzahl in ${AXU[bi]}`, unit: '', value: n2, min: 1, max: 50, step: 1, integer: true });
+        const s2 = add({ id: `${P}Abstand${AXU[bi]}`, label: `Abstand in ${AXU[bi]}`, unit: 'mm', value: p2, min: 0.5, step: 0.5 });
+        const step2: [Value, Value, Value] = [0, 0, 0]; step2[bi] = s2;
+        shift[bi] = `-(${c2} - 1) * ${s2} / 2`;
+        pat = { ...pat, count2: c2, step2 } as GeoNode;
+        arrText = `, Raster ${n1} × ${n2}`;
+      } else arrText = `, Reihe mit ${n1} in ${AXU[ai]}`;
+      (pat as { children: GeoNode[] }).children = [{ type: 'translate', offset: shift, children: [node] }];
+      node = pat;
+    }
+  }
+
   const g = doc.geometry;
   let geometry: GeoNode;
   if (additive) geometry = g.type === 'union' ? { ...g, children: [...g.children, node] } : { type: 'union', children: [g, node] };
@@ -305,7 +396,7 @@ export function placeElement(doc: ModelDoc, values: Record<string, number>, scop
   if (errs.length) return { error: `Element konnte nicht eingefügt werden: ${errs[0]}` };
   const nv = { ...values, ...Object.fromEntries(params.map((p) => [p.id, p.value])) };
   const where = isMesh ? 'mit festen Koordinaten (importiertes Netz)' : `auf ${face.label ? `„${face.label}“` : 'der Fläche'}, ${others.map((a) => `${AXU[a]} ${formatGermanNumber(nv[posIds[a]], 1)}`).join(' / ')} mm von der Mitte`;
-  return { model, values: nv, group, newIds: params.map((p) => p.id), message: `${group} ${where}` };
+  return { model, values: nv, group, newIds: params.map((p) => p.id), message: `${group} ${where}${arrText}` };
 }
 
 /** Gruppen, die per Drag & Drop entstanden sind (Knoten mit gleichem label direkt unter der Wurzel). */

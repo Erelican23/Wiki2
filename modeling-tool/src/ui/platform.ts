@@ -39,7 +39,7 @@ export const isDesktop = !!desktop;
 export const taskbar = (state: 'running' | 'done' | 'idle') => desktop?.genProgress?.(state);
 
 export async function saveAs(defaultName: string, data: string | ArrayBuffer | Uint8Array, kind: 'morph' | 'json' | 'stl' | '3mf', path?: string): Promise<string | null> {
-  const filters = { morph: [{ name: 'MorphSmith-Bauteil', extensions: ['morph'] }], json: [{ name: 'MorphSmith-Projekt (alt)', extensions: ['json'] }], stl: [{ name: 'STL', extensions: ['stl'] }], '3mf': [{ name: '3MF', extensions: ['3mf'] }] }[kind];
+  const filters = { morph: [{ name: 'MorphSmith-Bauteil', extensions: ['morph'] }], json: [{ name: 'MorphSmith-Bauteil (alt)', extensions: ['json'] }], stl: [{ name: 'STL', extensions: ['stl'] }], '3mf': [{ name: '3MF', extensions: ['3mf'] }] }[kind];
   if (data instanceof Uint8Array) data = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
   if (desktop) {
     const r = await desktop.saveFile({ defaultName, data, filters, path });

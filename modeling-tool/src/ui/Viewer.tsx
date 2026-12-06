@@ -33,6 +33,8 @@ export interface ViewerProps {
   /** Element-Platzierung: per Drag & Drop (immer) oder Klick, wenn ein Element ausgewählt ist */
   placing?: string | null;
   onPlace?: (hit: PlaceHit, itemId: string) => void;
+  /** Klick ohne Ziehen im Werkzeug Drehen: Fläche als Kontext wählen (UX-040); null = ins Leere */
+  onSelect?: (hit: PlaceHit | null) => void;
   /** Druckplatte des gewählten Druckers (X × Y in mm) und ob das Teil passt (UX-008) */
   bed?: [number, number, number] | null;
   fits?: boolean;
@@ -51,13 +53,15 @@ interface Ctx {
 }
 
 export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(props, ref) {
-  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip, measure, onMeasure, placing, onPlace, bed, fits, marks, pin } = props;
+  const { triangles, bbox, fitKey, stale, dark, showDims, showEdges, showGrid, ghost, clip, measure, onMeasure, placing, onPlace, bed, fits, marks, pin, onSelect } = props;
   const measLabel = useRef<HTMLSpanElement>(null);
   const measPts = useRef<THREE.Vector3[]>([]);
   const measureRef = useRef({ on: false, cb: onMeasure });
   measureRef.current = { on: !!measure, cb: onMeasure };
   const placeRef = useRef({ item: placing ?? null, cb: onPlace });
   placeRef.current = { item: placing ?? null, cb: onPlace };
+  const selectRef = useRef(onSelect);
+  selectRef.current = onSelect;
   const host = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const ctx = useRef<Ctx | null>(null);
@@ -193,6 +197,10 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
       if (placeRef.current.item && down && e.button === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 4) {
         const h = pick(e.clientX, e.clientY);
         if (h) { showPreview(null); placeRef.current.cb?.(h, placeRef.current.item); }
+        return;
+      }
+      if (!measureRef.current.on && selectRef.current && down && e.button === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 4) {
+        selectRef.current(pick(e.clientX, e.clientY));
         return;
       }
       if (!measureRef.current.on || !down || e.button !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;

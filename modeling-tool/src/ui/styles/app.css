@@ -3,7 +3,10 @@
 .work { display: flex; min-height: 0; position: relative; }
 .center { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 /* Meldungen */
-.notice { position: fixed; left: 50%; bottom: 128px; transform: translateX(-50%); display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 8px 12px; max-width: min(640px, 90vw); background: #1f252b; color: #fff; border-radius: var(--r2); box-shadow: var(--shadow); z-index: 30; }
+/* Meldungen: Stapel unten links im Modellbereich, über der Eingabezeile, nie über der Modellmitte (UX-027) */
+.notices { position: fixed; left: 16px; bottom: calc(var(--strip-h, 0px) + 16px); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; z-index: 30; max-width: min(520px, calc(100vw - var(--insp-w) - 48px)); pointer-events: none; }
+.app.h-open ~ .notices, .h-open .notices { left: calc(var(--hist-w) + 16px); }
+.notice { pointer-events: auto; display: flex; align-items: flex-start; gap: 8px; padding: 8px 8px 8px 12px; max-width: 100%; background: #1f252b; color: #fff; border-radius: var(--r2); box-shadow: var(--shadow); }
 .notice > .i { margin-top: 2px; }
 .notice.ok > .i { color: #7fd8a2; }
 .notice.error > .i { color: #ff9b90; }
@@ -16,3 +19,9 @@
 .crash { max-width: 640px; margin: 10vh auto; padding: 24px; }
 .crash h1 { font-size: var(--fs-title); margin: 0 0 8px; }
 .crash pre { white-space: pre-wrap; font-size: var(--fs-caption); max-height: 240px; overflow: auto; }
+/* Ziehbare Spaltengrenzen (UX-058): 6 px Trefferfläche über der 1-px-Linie */
+.splitter { flex: none; width: 6px; margin: 0 -3px; position: relative; z-index: 5; cursor: col-resize; background: transparent; }
+.splitter:hover, .splitter:focus-visible, body.resizing .splitter { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.splitter:focus-visible { outline: none; }
+body.resizing { cursor: col-resize; user-select: none; }
+@media (max-width: 1199px) { .splitter.hist { display: none; } }

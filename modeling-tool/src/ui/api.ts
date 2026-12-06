@@ -9,6 +9,7 @@ export interface GenerateBody {
   locked?: string[];
   protected?: string[];
   image?: string;
+  selection?: { text: string; point: [number, number, number]; normal: [number, number, number]; size?: [number, number] };
 }
 
 /** Art eines Fehlers bei der Generierung; die Oberfläche wählt danach Text und Lösungsweg (errors.ts). */

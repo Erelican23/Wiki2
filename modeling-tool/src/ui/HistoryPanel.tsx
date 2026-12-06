@@ -25,7 +25,23 @@ export function HistoryPanel() {
   const question = useApp((s) => s.question);
   const list = useRef<HTMLOListElement>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  // Ausgewählter Eintrag zeigt seine Aktionen (UX-019); ohne Auswahl der aktuelle Stand
+  const curId = history.entries[history.cursor]?.id ?? null;
+  const [sel, setSel] = useState<string | null>(curId);
+  useEffect(() => { setSel(curId); }, [curId]);
   useEffect(() => { list.current?.scrollTo({ top: 1e6, behavior: 'smooth' }); }, [history.entries.length, !!busy]);
+  const onKey = (e: React.KeyboardEvent) => {
+    if ((e.target as HTMLElement).closest('button, input, textarea, summary')) return;
+    const items = [...(list.current?.querySelectorAll<HTMLElement>('li[data-id]') ?? [])];
+    const i = items.findIndex((x) => x.dataset.id === sel);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const to = items[Math.min(items.length - 1, Math.max(0, (i < 0 ? items.length : i) + (e.key === 'ArrowDown' ? 1 : -1)))];
+      if (to) { setSel(to.dataset.id!); to.focus(); }
+    } else if (e.key === 'Enter' && sel && sel !== curId && history.entries.find((x) => x.id === sel)?.snap) {
+      e.preventDefault(); void A.restoreEntry(sel);
+    }
+  };
 
   // Aufeinanderfolgende Maßänderungen zu einer Gruppe zusammenfassen
   const rows: ({ kind: 'one'; i: number } | { kind: 'edits'; from: number; to: number })[] = [];
@@ -45,12 +61,12 @@ export function HistoryPanel() {
         <div className="grow" />
         <IconButton icon="panel" label="Verlauf ausblenden" onClick={A.toggleHistory} side="right" />
       </div>
-      <ol className="tl" ref={list} data-testid="history">
+      <ol className="tl" ref={list} data-testid="history" onKeyDown={onKey} aria-label="Schritte, Pfeiltasten wählen, Enter stellt den Stand wieder her">
         {history.entries.length === 0 && !busy && <li className="empty-small">Hier erscheint jeder Schritt: Erzeugen, Maßänderungen, Elemente, Exporte. Jeder Stand lässt sich zurückholen.</li>}
         {rows.map((r) => {
-          if (r.kind === 'one') return <Entry key={history.entries[r.i].id} h={history} i={r.i} activeQuestion={question?.entryId} />;
+          if (r.kind === 'one') return <Entry key={history.entries[r.i].id} h={history} i={r.i} activeQuestion={question?.entryId} selected={sel === history.entries[r.i].id} onSelect={setSel} />;
           const first = history.entries[r.from];
-          if (expandEdits(r)) return history.entries.slice(r.from, r.to + 1).map((_, k) => <Entry key={history.entries[r.from + k].id} h={history} i={r.from + k} activeQuestion={question?.entryId} />);
+          if (expandEdits(r)) return history.entries.slice(r.from, r.to + 1).map((_, k) => <Entry key={history.entries[r.from + k].id} h={history} i={r.from + k} activeQuestion={question?.entryId} selected={sel === history.entries[r.from + k].id} onSelect={setSel} />);
           const n = r.to - r.from + 1;
           const undone = r.from > history.cursor;
           return (
@@ -72,23 +88,24 @@ export function HistoryPanel() {
 
 const fmtN = (n: number) => (Math.round(n * 10) / 10).toLocaleString('de-DE');
 
-function Entry({ h, i, activeQuestion }: { h: H.History; i: number; activeQuestion?: string }) {
+function Entry({ h, i, activeQuestion, selected, onSelect }: { h: H.History; i: number; activeQuestion?: string; selected: boolean; onSelect: (id: string) => void }) {
   const e = h.entries[i];
   const [more, setMore] = useState(false);
   const isState = !!e.snap;
   const current = i === h.cursor;
   const undone = isState && i > h.cursor;
-  const cls = ['e', `k-${e.kind}`, current ? 'current' : '', undone ? 'undone' : '', e.level === 'error' ? 'error' : ''].join(' ');
+  const cls = ['e', `k-${e.kind}`, current ? 'current' : '', undone ? 'undone' : '', e.level === 'error' ? 'error' : '', selected ? 'sel' : ''].join(' ');
+  const num = H.stateNumber(h, i);
   const hasPrev = isState && h.entries.slice(0, i).some((x) => x.snap);
   const comparable = e.kind === 'ai' || e.kind === 'element' || e.kind === 'remove';
 
   return (
-    <li className={cls} data-entry={e.kind}>
+    <li className={cls} data-entry={e.kind} data-id={e.id} tabIndex={selected ? 0 : -1} aria-current={current ? 'step' : undefined} onClick={() => onSelect(e.id)}>
       {e.prompt && <div className="e-prompt"><span className="who">Du</span>{e.prompt}{e.hadImage && <span className="tag"><Icon name="image" size={12} />Bild</span>}</div>}
       <div className="e-row">
         <span className="e-ic"><Icon name={e.level === 'error' ? 'warn' : ICON[e.kind]} size={14} /></span>
         <div className="e-main">
-          <div className="e-title">{e.title}{current && <span className="cur">aktuell</span>}{undone && <span className="cur off">rückgängig gemacht</span>}</div>
+          <div className="e-title">{num > 0 && <span className="e-num" data-testid="state-num">#{num}</span>}{e.title}{current && <span className="cur">aktuell</span>}{undone && <span className="cur off">rückgängig gemacht</span>}</div>
           {e.detail && <div className="e-detail">{e.detail}</div>}
           {e.durationMs !== undefined && e.durationMs >= 1000 && <div className="e-detail">{Math.round(e.durationMs / 1000)} s</div>}
         </div>
@@ -114,7 +131,7 @@ function Entry({ h, i, activeQuestion }: { h: H.History; i: number; activeQuesti
       )}
       {e.kind === 'note' && <ErrorActions entry={e} />}
       <TechDetails details={e.details} />
-      {isState && (!current || (hasPrev && comparable)) && (
+      {selected && isState && (!current || (hasPrev && comparable)) && (
         <div className="e-acts">
           {!current && <button type="button" className="btn small ghost" onClick={() => void A.restoreEntry(e.id)}><Icon name="reset" size={13} />Zurück zu hier</button>}
           {hasPrev && comparable && !undone && <button type="button" className="btn small ghost" onClick={() => void A.compareEntry(e.id)} data-testid="compare"

@@ -10,6 +10,7 @@ import { renderThumb } from '../thumbs';
 import { get, set, type AppState } from './store';
 import { notify, show } from './core';
 import { cancelGeneration } from './generation';
+import { flushEdits } from './params';
 import { legacyJson, loadProjectBytes, newProject, projectOf, usedAssets } from './document';
 
 const OPEN_KEY = 'ms.openDoc';
@@ -89,6 +90,7 @@ function fail(msg: string, docId: string) {
 
 /** Browserfenster wird geschlossen: ausstehenden Stand ohne Warten abschicken (älteres JSON-Format, das geht synchron) */
 export function beaconFlush() {
+  flushEdits();
   if (!pending || isDesktop) return;
   const s = get();
   const text = legacyJson(s.history, s.assets, s.title); if (!text) return;
@@ -98,6 +100,7 @@ export function beaconFlush() {
 /** Schließen der Desktop-App: speichern; läuft eine Generierung, erst nachfragen (UX-013) */
 export async function requestClose(): Promise<'ok' | 'wait'> {
   if (get().busy) { set({ dialog: 'quit' }); return 'wait'; }
+  flushEdits();
   await flushAutosave();
   return 'ok';
 }

@@ -25,9 +25,12 @@
 .pick-row:hover { border-color: var(--accent); }
 .pick-row span { font-size: var(--fs-caption); color: var(--text-3); }
 .tgrid.big { margin-top: 12px; overflow-y: auto; }
-.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 8px 0 0; }
-.keys div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); padding: 4px 0; }
-.keys dd { margin: 0; color: var(--text-2); text-align: right; }
+.keys { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; margin: 8px 0 0; }
+.keys h3 { font-size: var(--fs-body); margin: 0 0 4px; }
+.keys dl { margin: 0; }
+.keys div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 1px solid var(--line); padding: 4px 0; }
+.keys dt { color: var(--text); text-align: left; }
+.keys dd { margin: 0; flex: none; text-align: right; }
 .set-test { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
 .set-test .res { font-size: var(--fs-caption); }
 .set-test .res.ok { color: var(--ok); }

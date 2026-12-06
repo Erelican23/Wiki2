@@ -35,7 +35,7 @@ describe('Druckregeln (UX-047)', () => {
 describe('Druckraum (UX-008)', () => {
   it('300 × 100 mm großes Teil passt nicht in den P1S (300 × 20 passt schräg)', () => {
     const r = ev({ type: 'box', size: [300, 100, 10], center: [0, 0, 5] });
-    expect(checks(r, [256, 256, 256]).find((x) => x.id === 'bed')!.text).toBe('Passt nicht in den Druckraum (256 × 256 × 256 mm). Teil kleiner machen oder teilen.');
+    expect(checks(r, [256, 256, 256]).find((x) => x.id === 'bed')!.text).toBe('Passt nicht in den Druckraum (256 × 256 × 256 mm). Bauteil kleiner machen oder teilen.');
   });
   it('gedreht oder schräg', () => {
     expect(fitsBed([200, 100, 10], [256, 256, 256])).toBe('ok');

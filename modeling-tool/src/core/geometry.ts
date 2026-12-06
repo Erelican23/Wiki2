@@ -70,7 +70,7 @@ function cleanMesh(src: Float32Array) {
   cleanCache.set(src, c);
   return c;
 }
-function boundsOf(t: Float32Array) {
+export function boundsOf(t: Float32Array) {
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < t.length; i++) { const k = i % 3, x = t[i]; if (x < min[k]) min[k] = x; if (x > max[k]) max[k] = x; }
   return { min, max };
@@ -226,6 +226,16 @@ export function evaluateModel(doc: ModelDoc, values: Record<string, number>, mes
       }
       case 'union':
         return unionOf(n.children, w);
+      case 'pattern': {
+        const cnt = (v: Value) => { const c = Math.round(num(v, name(n, w))); if (!(c >= 1 && c <= 100)) throw new GeoError(`${name(n, w)}: Anzahl muss zwischen 1 und 100 liegen (ergibt ${fmt(c)})`); return c; };
+        const c1 = cnt(n.count), c2 = n.count2 !== undefined ? cnt(n.count2) : 1;
+        if (c1 * c2 > 400) throw new GeoError(`${name(n, w)}: höchstens 400 Kopien`);
+        const s1 = vec(n.step, name(n, w)), s2 = n.step2 ? vec(n.step2, name(n, w)) : [0, 0, 0];
+        const base = unionOf(n.children, w);
+        const copies: Geom3[] = [];
+        for (let i = 0; i < c1; i++) for (let j = 0; j < c2; j++) copies.push(transforms.translate([s1[0] * i + s2[0] * j, s1[1] * i + s2[1] * j, s1[2] * i + s2[2] * j], base));
+        return copies.length === 1 ? copies[0] : booleans.union(...copies);
+      }
       case 'mesh': {
         const m = meshes[n.ref];
         if (!m) throw new GeoError(`${name(n, w)}: importiertes Netz „${n.ref}“ fehlt`);

@@ -18,15 +18,15 @@ export async function exportStl() {
   const s = get(); if (!s.shown) return;
   let target: string | null;
   try { target = await saveAs(`${fileName(s.title)}.stl`, trianglesToStl(s.shown.triangles, s.shown.model.name), 'stl'); }
-  catch (e) { notify('STL-Export fehlgeschlagen.', 'error', { details: [(e as Error).message, 'Anderen Ordner wählen.'] }); return; }
-  if (target) { exportMark('STL exportiert'); notify(`STL gespeichert: ${baseName(target)}`, 'ok'); staleWarning(); }
+  catch (e) { notify('STL-Export fehlgeschlagen.', 'error', { kind: 'export', details: [(e as Error).message, 'Anderen Ordner wählen.'] }); return; }
+  if (target) { exportMark('STL exportiert'); notify(`STL gespeichert: ${baseName(target)}`, 'ok', { kind: 'export' }); staleWarning(); }
 }
 export async function export3mf() {
   const s = get(); if (!s.shown) return;
   let target: string | null;
   try { target = await saveAs(`${fileName(s.title)}.3mf`, make3mf(), '3mf'); }
-  catch (e) { notify('3MF-Export fehlgeschlagen.', 'error', { details: [(e as Error).message, 'Anderen Ordner wählen.'] }); return; }
-  if (target) { exportMark('3MF exportiert'); notify(`3MF gespeichert: ${baseName(target)}`, 'ok'); staleWarning(); }
+  catch (e) { notify('3MF-Export fehlgeschlagen.', 'error', { kind: 'export', details: [(e as Error).message, 'Anderen Ordner wählen.'] }); return; }
+  if (target) { exportMark('3MF exportiert'); notify(`3MF gespeichert: ${baseName(target)}`, 'ok', { kind: 'export' }); staleWarning(); }
 }
 let detectedSlicer: string | null | undefined;
 export const resetSlicerCache = () => { detectedSlicer = undefined; };
@@ -53,12 +53,12 @@ export async function sendToSlicer() {
   const s = get(); if (!s.shown || !desktop) return;
   const stand = s.history.entries.filter((e) => e.snap).indexOf(s.history.entries[s.history.cursor]) + 1;
   const file = await desktop.tempWrite(handoffName(s.title, stand), make3mf());
-  if (typeof file !== 'string') { notify('Die Datei für den Slicer ließ sich nicht schreiben.', 'error', { details: [file.error] }); return; }
+  if (typeof file !== 'string') { notify('Die Datei für den Slicer ließ sich nicht schreiben.', 'error', { kind: 'export', details: [file.error] }); return; }
   const slicer = await slicerName();
   // Läuft der Slicer schon, übernimmt die laufende Instanz die Datei manchmal nicht sichtbar
   const running = slicer && desktop.isRunning ? await desktop.isRunning(slicer) : false;
   const err = slicer ? await desktop.openWith(slicer, file) : await desktop.openPath(file);
-  if (err) { notify('Der Slicer ließ sich nicht starten.', 'error', { details: [err, 'Pfad in den Einstellungen prüfen.'] }); return; }
+  if (err) { notify('Der Slicer ließ sich nicht starten.', 'error', { kind: 'export', details: [err, 'Pfad in den Einstellungen prüfen.'] }); return; }
   const name = slicer ? prettySlicer(slicer) : null;
   exportMark(name ? `An ${name} gesendet` : 'Mit Standardprogramm geöffnet');
   // Einmaliger Hinweis auf die Herkunftsfrage von Bambu Studio (UX-062)
@@ -66,8 +66,8 @@ export async function sendToSlicer() {
   try { first = !localStorage.getItem('ms.slicerHint'); localStorage.setItem('ms.slicerHint', '1'); } catch { /* egal */ }
   const hint = first && name && /bambu/i.test(name) ? ' Bambu Studio fragt eventuell, ob es die Datei laden soll; das ist normal.' : '';
   const show = { label: 'Im Explorer zeigen', run: () => void desktop!.showInFolder?.(file) };
-  if (running) notify(`An ${name} gesendet.${hint} Falls ${name} die Datei nicht zeigt: im Explorer zeigen und hineinziehen.`, 'ok', { action: show });
-  else notify(name ? `An ${name} gesendet.${hint}` : 'Mit dem Standardprogramm für 3MF geöffnet.', 'ok', { action: show });
+  if (running) notify(`An ${name} gesendet.${hint} Falls ${name} die Datei nicht zeigt: im Explorer zeigen und hineinziehen.`, 'ok', { action: show, kind: 'export' });
+  else notify(name ? `An ${name} gesendet.${hint}` : 'Mit dem Standardprogramm für 3MF geöffnet.', 'ok', { action: show, kind: 'export' });
   staleWarning();
 }
 /** Primäraktion (Knopf und Strg+E): an den Slicer, ohne Slicer 3MF speichern (UX-043) */
