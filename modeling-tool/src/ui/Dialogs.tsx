@@ -192,7 +192,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
             <Icon name={ok ? 'check' : 'warn'} size={14} />
             <div>
               <b>{status.version ? (status.loggedIn === false ? 'Gefunden, aber nicht angemeldet' : 'Bereit') : 'Claude-CLI nicht gefunden oder nicht startbar'}</b>
-              {status.loggedIn === false && <div>Einmal im Terminal starten und <code>/login</code> ausführen.</div>}
+              {status.loggedIn === false && <div>Claude-Desktop-App öffnen und anmelden, dann „Verbindung testen“.</div>}
               <details><summary>Details</summary><div className="mono">{status.cli}</div><div>{status.version ?? 'keine Version'} · Quelle: {SOURCE[status.source] ?? status.source}</div></details>
             </div>
           </div>

@@ -16,6 +16,9 @@ if (app.getPath('userData') === join(app.getPath('appData'), app.getName())) {
 process.env.DRUCKTEIL_SETTINGS ??= join(app.getPath('userData'), 'settings.json');
 
 import { startServer } from '../server/app';
+
+/** Fester lokaler Port der Desktop-App (Ausweichen auf einen freien Port, falls belegt). */
+const APP_PORT = 47823;
 import { registerIpc } from './ipc';
 import { initialWindowState, MIN_H, MIN_W, trackWindowState } from './windowState';
 
@@ -45,7 +48,10 @@ if (!app.requestSingleInstanceLock()) {
     let port: number;
     try {
       registerIpc();
-      port = await startServer(0, join(app.getAppPath(), 'dist'));
+      // Fester Port: localStorage hängt am Ursprung (http://127.0.0.1:<port>). Mit einem Zufallsport wären
+      // Zoom, Spaltenbreiten, zuletzt offenes Bauteil und Absturzschutz bei jedem Start leer.
+      const dist = join(app.getAppPath(), 'dist');
+      port = await startServer(APP_PORT, dist).catch(() => startServer(0, dist));
     } catch (e) {
       dialog.showErrorBox('MorphSmith', `Der lokale Dienst konnte nicht starten:\n${(e as Error).message}`);
       app.quit();

@@ -73,7 +73,7 @@ export function HistoryPanel() {
             <li key={first.id} className={`e group ${undone ? 'undone' : ''}`}>
               <span className="e-ic"><Icon name="ruler" size={14} /></span>
               <div className="e-main">
-                <button type="button" className="e-title linklike" onClick={() => setOpen((o) => new Set(o).add(first.id))} aria-expanded={false}>{n} Maßänderungen</button>
+                <button type="button" className="e-title linklike" onClick={() => setOpen((o) => new Set(o).add(first.id))} aria-expanded={false}><span className="e-num" data-testid="state-num">#{H.stateNumber(history, r.from)}–{H.stateNumber(history, r.to)}</span>{n} Maßänderungen</button>
                 <div className="e-detail">{history.entries.slice(r.from, r.to + 1).map((e) => e.title).slice(-3).join(' · ')}</div>
               </div>
               <span className="e-time">{time(history.entries[r.to].time)}</span>

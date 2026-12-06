@@ -21,7 +21,7 @@ export function QuestionForm({ variant = 'strip' }: { variant?: 'strip' | 'start
   const filled = q.questions.some((_, i) => answers[i]?.trim());
   const why = notReadyReason(cli, online) ?? (running ? 'Erst nach der laufenden Anfrage' : undefined);
   return (
-    <form className={`qform ${variant}`} data-testid="qform" aria-label="Rückfrage von Claude"
+    <form className={`qform qform-${variant}`} data-testid="qform" aria-label="Rückfrage von Claude"
       onSubmit={(e) => { e.preventDefault(); if (filled && ready && !running) void A.send('', { answer: true }); }}>
       <div className="qform-h"><Icon name="info" size={14} /><b>Claude fragt nach{q.base === 'change' ? ' zur Änderung' : ' zum neuen Bauteil'}</b>
         <span className="small">„{q.originalPrompt.length > 70 ? `${q.originalPrompt.slice(0, 69)}…` : q.originalPrompt}“</span></div>

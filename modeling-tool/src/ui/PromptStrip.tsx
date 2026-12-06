@@ -53,11 +53,13 @@ export function cliLabel(c: CliStatus | null | undefined, online = true) {
 function CliStatusButton() {
   const cli = useApp((s) => s.cli);
   const online = useApp((s) => s.online);
+  const running = useApp((s) => s.gen.phase === 'running');
   const ok = cliReady(cli, online) && cli !== undefined;
+  const label = ok && running ? 'Claude arbeitet' : cliLabel(cli, online);
   return (
     <button type="button" className={`cli ${cli === undefined && online ? '' : ok ? 'ok' : 'bad'}`} onClick={() => set({ dialog: 'settings' })} data-testid="cli-status"
       title={cli?.version ? `Claude Code ${cli.version}` : undefined}>
-      <span className="dot" aria-hidden="true" />{cliLabel(cli, online)}
+      <span className="dot" aria-hidden="true" />{label}
     </button>
   );
 }

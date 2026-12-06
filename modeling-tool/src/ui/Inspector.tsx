@@ -203,7 +203,7 @@ function ParamRow({ param, value, scope, error, locked, flash }: { param: Param;
       onFocus={() => setActive(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setActive(false); }}>
       <div className="row">
         <label htmlFor={id} className={sugg ? 'sugg' : ''}>
-          {sugg ? <Tip label="Von Claude vorgeschlagen. Ändern oder mit Enter bestätigen." side="left"><span className="name">{param.label}</span></Tip> : <span className="name" title={param.label.length > 40 ? param.label : undefined}>{param.label}</span>}
+          {sugg ? <Tip label="Von Claude vorgeschlagen. Ändern oder mit Enter bestätigen." side="left"><span className="name">{param.label}</span></Tip> : <span className="name" title={param.label}>{param.label}</span>}
           {changed && !locked && <Tip label="Von Hand geändert: Claude behält diesen Wert bei Änderungen bei, außer du nennst das Maß oder änderst das ganze Bauteil." side="left"><span className="mod" role="img" aria-label="von Hand geändert, geschützt" data-testid="manual"><Icon name="pin" size={11} /></span></Tip>}
           {changed && locked && <span className="mod dot" aria-label="geändert" />}
         </label>

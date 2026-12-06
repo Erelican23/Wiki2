@@ -36,7 +36,7 @@ export function newProject() {
   const prev = startFresh('Neues Bauteil');
   rememberOpenDoc(null);
   void show(null);
-  backTo(prev, 'Neues Bauteil begonnen.');
+  backTo(prev, 'Gespeichert:');
 }
 export const goHome = newProject;
 

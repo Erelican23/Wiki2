@@ -117,7 +117,7 @@ export async function writeLibrary(id: string, data: Uint8Array, title: string, 
     if (origin !== undefined) headers['X-Origin'] = enc(origin ?? '');
     const r = await fetch(`/api/library/${enc(id)}`, { method: 'PUT', headers, body: data as BodyInit });
     if (r.ok) return await r.json();
-    return { error: r.status === 413 ? 'Das Bauteil ist zu groß zum Speichern.' : `Der lokale Dienst hat das Speichern abgelehnt (${r.status}).` };
+    return { error: r.status === 413 ? 'Das Bauteil ist zu groß zum Speichern.' : 'Der lokale Dienst konnte das Bauteil nicht speichern. Erneut versuchen oder als Datei sichern.' };
   } catch { return { error: 'Keine Verbindung zum lokalen Dienst.' }; }
 }
 export const writeThumb = (id: string, dataUrl: string) => fetch(`/api/library/${enc(id)}/thumb`, { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: dataUrl }).then(() => undefined, () => undefined);

@@ -213,6 +213,8 @@ if (logDir) {
   await page.getByTestId('qform').waitFor();
   check('Rückfrage als Formular auf der Startansicht', (await page.getByTestId('qform').innerText()).includes('Innenmaße'));
   await page.screenshot({ path: join(out, '08-rueckfrage.png') });
+  { const pos = await page.getByTestId('qform').evaluate((el) => { const r = el.getBoundingClientRect(); const h = document.querySelector('.start h1')?.getBoundingClientRect(); return { pos: getComputedStyle(el).position, top: Math.round(r.top), h1: h ? Math.round(h.bottom) : -1 }; });
+    check('Rückfrage auf der Startansicht liegt im Fluss unter der Überschrift (Nachaudit)', pos.pos !== 'absolute' && pos.top >= pos.h1 && pos.h1 > 0, JSON.stringify(pos)); }
   const before = cliCalls();
   await page.getByTestId('qform').getByRole('button', { name: '60 × 40 × 20 mm' }).click();
   await page.getByTestId('q-send').click();

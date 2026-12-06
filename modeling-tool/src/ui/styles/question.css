@@ -1,5 +1,5 @@
 .qform { border: 1px solid var(--accent); background: var(--panel); border-radius: var(--r2); padding: 10px 12px; margin-bottom: 8px; box-shadow: var(--shadow); max-height: 46vh; overflow: auto; }
-.qform.start { margin-bottom: 0; }
+.qform.qform-start { margin-bottom: 0; }
 .qform-h { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
 .qform-h > .i { color: var(--accent-ink); }
 .qform-h .small { color: var(--text-3); }
