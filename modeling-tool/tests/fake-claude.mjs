@@ -55,5 +55,5 @@ process.stdin.on('end', () => {
     const result = { type: 'result', subtype: 'success', is_error: false, result: text, duration_ms: 5, total_cost_usd: 0 };
     if (streaming) process.stdout.write([{ type: 'system', subtype: 'init' }, { type: 'assistant', message: { content: [{ type: 'text', text }] } }, result].map((x) => JSON.stringify(x)).join('\n') + '\n');
     else process.stdout.write(JSON.stringify(result));
-  }, /LANGSAM/.test(task) ? 60_000 : Number(process.env.FAKE_CLAUDE_DELAY || 0));
+  }, /LANGSAM/.test(task) ? 60_000 : /WARTEN/.test(task) ? 3000 : Number(process.env.FAKE_CLAUDE_DELAY || 0));
 });

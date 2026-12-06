@@ -102,6 +102,23 @@ function NewPartHint() {
   );
 }
 
+/** Ergebnis, das nicht mehr zum offenen Bauteil oder Stand passt: anbieten statt überschreiben (UX-066) */
+export function OfferCard() {
+  const offer = useApp((s) => s.offer);
+  const docId = useApp((s) => s.docId);
+  if (!offer) return null;
+  const same = offer.ctx.docId === docId;
+  return (
+    <div className="np-hint offer" role="status" data-testid="offer">
+      <Icon name="spark" size={14} />
+      <span>{same ? 'Ergebnis von Claude liegt bereit. Der Stand hat sich in der Wartezeit geändert, deshalb wurde nichts überschrieben.' : `Ergebnis für „${offer.ctx.docTitle}“ liegt bereit. Inzwischen ist ein anderes Bauteil offen.`}</span>
+      <button type="button" className="btn small primary" onClick={() => void A.offerAsNew()} data-testid="offer-new">Als neues Bauteil öffnen</button>
+      {same && <button type="button" className="btn small" onClick={() => void A.offerApply()} data-testid="offer-apply">Trotzdem anwenden</button>}
+      <IconButton icon="x" size={12} label="Ergebnis verwerfen" onClick={A.offerDismiss} />
+    </div>
+  );
+}
+
 export function PromptStrip() {
   const text = useApp((s) => s.prompt);
   const busy = useApp((s) => !!s.busy);
@@ -115,6 +132,7 @@ export function PromptStrip() {
   const placeholder = question ? 'Antwort auf die Rückfrage' : 'Änderung beschreiben, z. B. „Bohrungen durch Langlöcher ersetzen“';
   return (
     <section className="prompt" data-testid="prompt" aria-label="Eingabe an Claude">
+      <OfferCard />
       <NewPartHint />
       <div className="prompt-row">
         {!historyOpen && <IconButton icon="history" label="Verlauf einblenden" onClick={A.toggleHistory} side="top" data-testid="history-toggle" />}
@@ -155,6 +173,7 @@ export function StartScreen() {
         <p className="brand" aria-hidden="true"><img src="/favicon-64.png" alt="" width={20} height={20} />MorphSmith</p>
         <h1>Was soll gedruckt werden?</h1>
         <p className="lead">Bauteil mit den wichtigen Maßen beschreiben. Fehlende Maße fragt Claude nach oder schlägt sie vor.</p>
+        <OfferCard />
         {question && qEntry?.questions && <div className="start-q"><b>Claude fragt nach</b><QuestionCard questions={qEntry.questions} hints={qEntry.hints} active={!busy} /></div>}
         <div className={`start-box ${busy ? 'is-busy' : ''}`}>
           <textarea id="prompt-input" ref={ta} rows={2} value={text} disabled={busy} aria-label={question ? 'Antwort an Claude' : 'Bauteil beschreiben'}
@@ -182,7 +201,7 @@ export function StartScreen() {
         <h2 className="start-h">Vorlagen, sofort bearbeitbar</h2>
         <div className="tgrid">
           {TEMPLATES.map((t) => (
-            <button key={t.id} type="button" className="tcard" onClick={() => void A.loadTemplate(t)} data-template={t.id} disabled={busy}>
+            <button key={t.id} type="button" className="tcard" onClick={() => void A.loadTemplate(t)} data-template={t.id}>
               <span className="thumb">{thumbs[t.id] ? <img src={thumbs[t.id]} alt="" /> : <span className="spin" />}</span>
               <b>{t.name}</b>
             </button>

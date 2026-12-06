@@ -11,6 +11,8 @@ import type { ThreeMfObject } from '../../core/threemfImport';
 import type { AppSettings } from '../api';
 import type { Computed } from '../geomClient';
 import type { RecentFile } from '../platform';
+import type { GenCtx, GenState } from './genMachine';
+import type { HistoryEntry } from '../../core/history';
 import type { Measurement, ViewName } from '../Viewer';
 
 export interface CliStatus { cli: string; source: string; version: string | null; loggedIn: boolean | null }
@@ -21,9 +23,16 @@ export interface Notice { id: number; text: string; level: 'info' | 'error' | 'o
 export type Dialog = null | 'settings' | 'templates' | 'shortcuts' | 'closed' | 'quit';
 
 /** Gesichertes Projekt, falls „Neu“ versehentlich gedrückt wurde (Strg+Z holt es zurück) */
-export interface PrevProject { history: History; assets: Assets; title: string; projectPath: string | null; saveState: AppState['saveState'] }
+export interface PrevProject { docId: string; history: History; assets: Assets; title: string; projectPath: string | null; saveState: AppState['saveState'] }
+
+/** Ergebnis einer Generierung, das nicht mehr zum offenen Bauteil/Stand passt (UX-066) */
+export interface Offer { ctx: GenCtx; entry: Omit<HistoryEntry, 'id' | 'time'> & { snap: NonNullable<HistoryEntry['snap']> }; reason: 'other-part' | 'moved' }
+
+export const newDocId = () => `doc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
 export interface AppState {
+  /** Kennung des offenen Bauteils (wechselt bei Neu, Vorlage, Öffnen, Import) */
+  docId: string;
   history: History;
   assets: Assets;
   /** Werte, wie sie in den Feldern stehen (können ungültig sein); null = Werte des aktuellen Zustands */
@@ -41,7 +50,10 @@ export interface AppState {
   /** Internetverbindung laut Browser */
   online: boolean;
 
+  /** Zustandsautomat der Generierung; busy und question werden daraus abgeleitet */
+  gen: GenState;
   busy: { startedAt: number; prompt: string; isChange: boolean } | null;
+  offer: Offer | null;
   question: { entryId: string; originalPrompt: string; questions: Frage[] } | null;
   image: { name: string; dataUrl: string } | null;
   newPartHint: string | null;
@@ -78,6 +90,7 @@ export interface AppState {
 const readPref = (k: string, d: boolean) => { try { const v = localStorage.getItem(k); return v === null ? d : v === '1'; } catch { return d; } };
 
 export const initialState = (): AppState => ({
+  docId: newDocId(), gen: { phase: 'idle' }, offer: null,
   history: emptyHistory(), assets: {}, draft: null, unreadable: [], paramErrors: [], shown: null,
   title: 'Neues Bauteil', projectPath: null, saveState: 'leer', previous: null, autosaveError: null, online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
   busy: null, question: null, image: null, newPartHint: null, prompt: '', ratioLock: true,

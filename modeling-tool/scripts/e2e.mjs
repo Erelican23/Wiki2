@@ -506,6 +506,36 @@ check('Abbrechen nimmt die Vorschau des Farbschemas zurück', (await page.evalua
   await prompt().fill('');
 }
 
+// 15) Ergebnis an Bauteil und Stand gebunden (Schritt 2, UX-066)
+if (logDir) {
+  const loadTpl2 = async (id) => { await page.getByTestId('project-menu').click(); await page.getByTestId('menu-templates').click(); await page.locator(`[data-template="${id}"]`).first().click(); await page.getByTestId('params').waitFor(); await page.waitForTimeout(400); };
+  await loadTpl2('u-halter');
+  await prompt().fill('WARTEN Bohrungen durch Langlöcher ersetzen');
+  await send();
+  await page.getByTestId('progress').waitFor();
+  await loadTpl2('winkel');
+  await page.getByTestId('progress').waitFor({ state: 'detached', timeout: 20000 });
+  await page.waitForTimeout(400);
+  check('Vorlage in der Wartezeit geladen: Ergebnis landet nicht im neuen Bauteil, sondern wird angeboten', (await page.locator('.ttl-in').inputValue()) === 'Winkel' && !/Langloch/i.test(await hist()) && await page.getByTestId('offer').isVisible(), await page.locator('.ttl-in').inputValue());
+  await page.getByTestId('offer-new').click();
+  await page.waitForTimeout(500);
+  check('„Als neues Bauteil öffnen“ öffnet das Ergebnis', /Langloch/i.test(await page.locator('.ttl-in').inputValue() + ' ' + await hist()), await page.locator('.ttl-in').inputValue());
+  // Rückgängig in der Wartezeit
+  await loadTpl2('abstandshalter');
+  await page.locator('input[data-param]').first().fill('5');
+  await page.locator('input[data-param]').first().press('Enter');
+  await page.waitForTimeout(400);
+  await prompt().fill('WARTEN Abstandshalter daraus machen');
+  await send();
+  if (await page.getByTestId('newpart-hint').isVisible().catch(() => false)) await page.getByTestId('newpart-no').click();
+  await page.getByTestId('progress').waitFor();
+  await page.getByTestId('undo').click();
+  await page.getByTestId('progress').waitFor({ state: 'detached', timeout: 20000 });
+  await page.waitForTimeout(400);
+  check('Rückgängig in der Wartezeit: Ergebnis wird angeboten, nicht auf den älteren Stand geschrieben', await page.getByTestId('offer').isVisible() && await page.getByTestId('offer-apply').isVisible(), (await hist()).slice(-200));
+  if (await page.getByTestId('offer').isVisible()) await page.getByRole('button', { name: 'Ergebnis verwerfen' }).click();
+}
+
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));
 await browser.close();
 const failed = results.filter((r) => !r.ok);
