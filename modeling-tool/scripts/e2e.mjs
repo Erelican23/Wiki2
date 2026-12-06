@@ -746,6 +746,25 @@ if (logDir) {
   await page.keyboard.press('Control+0');
   const z3 = await page.evaluate(() => document.documentElement.style.zoom);
   check('Strg+Plus vergrößert auf 110 %, bleibt nach Neustart, Strg+0 setzt zurück (UX-009)', z1 === '1.1' && z2 === '1.1' && z3 === '', `${z1} / ${z2} / „${z3}“`);
+  // Strg+Mausrad / Touchpad-Pinch: Oberfläche bleibt, nur die Ansicht zoomt
+  {
+    const camZoom = () => page.evaluate(() => window.__viewer.camera.zoom);
+    const insp = await page.getByTestId('params').boundingBox();
+    await page.mouse.move(insp.x + insp.width / 2, insp.y + 200);
+    await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); await page.waitForTimeout(200);
+    const zUi = await page.evaluate(() => document.documentElement.style.zoom);
+    const vb = await page.locator('.stage canvas').first().boundingBox();
+    await page.mouse.move(vb.x + vb.width / 2, vb.y + vb.height / 2);
+    const c0 = await camZoom();
+    await page.keyboard.down('Control'); for (let i = 0; i < 10; i++) await page.mouse.wheel(0, -10); await page.keyboard.up('Control'); await page.waitForTimeout(300);
+    const c1 = await camZoom();
+    await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); await page.waitForTimeout(300);
+    const c2 = await camZoom();
+    const zUi2 = await page.evaluate(() => document.documentElement.style.zoom);
+    check('Strg+Mausrad und Pinch ändern nie die Oberfläche', zUi === '' && zUi2 === '', `„${zUi}“ / „${zUi2}“`);
+    check('Pinch (kleine Strg-Schritte) in der Ansicht zoomt das Modell', c1 > c0 * 1.02, `${c0.toFixed(2)} → ${c1.toFixed(2)}`);
+    check('Strg+Mausrad in der Ansicht zoomt in normalen Schritten (kein Sprung)', c2 > c1 && c2 < c1 * 2, `${c1.toFixed(2)} → ${c2.toFixed(2)}`);
+  }
   // Spinbutton (UX-064)
   const L = field('laenge');
   const sem = await L.evaluate((e) => [e.getAttribute('role'), e.getAttribute('aria-valuetext'), e.getAttribute('aria-valuemin'), e.getAttribute('aria-valuemax')].join('|'));
