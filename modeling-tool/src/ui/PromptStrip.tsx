@@ -15,6 +15,7 @@ import * as A from './state/actions';
 import { get, set, useApp, type CliStatus } from './state/store';
 import { renderThumb } from './thumbs';
 import { IconButton } from './ui';
+import './styles/prompt.css';
 
 export interface Template { id: string; name: string; description: string; model: ModelDoc }
 export const TEMPLATES = templates as unknown as Template[];
@@ -131,9 +132,19 @@ export function PromptStrip() {
   const blocked = busy || !text.trim() || tooLong(text) || !cliReady(cli, online);
   const go = (mode?: 'new' | 'change') => { if (!blocked) void A.send(text, mode ? { mode } : {}); };
   const placeholder = 'Änderung beschreiben, z. B. „Bohrungen durch Langlöcher ersetzen“';
+  // Höhe der Eingabezeile für die Verlauf-Überlagerung, die nie über ihr liegen darf (UX-035)
+  const strip = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = strip.current; if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--strip-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <section className="prompt" data-testid="prompt" aria-label="Eingabe an Claude">
+    <section className="prompt" data-testid="prompt" aria-label="Eingabe an Claude" ref={strip}>
       <QuestionForm />
+      {/* Bei geschlossenem Verlauf zeigt die Eingabezeile den Fortschritt; der Verlauf öffnet sich nicht von selbst (UX-034) */}
+      {busy && !historyOpen && <div className="strip-busy"><Busy compact /></div>}
       <OfferCard />
       <NewPartHint />
       <div className="prompt-row">

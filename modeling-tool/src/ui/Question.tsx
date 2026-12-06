@@ -8,6 +8,7 @@ import { Icon } from './icons';
 import * as A from './state/actions';
 import { useApp } from './state/store';
 import { cliReady, notReadyReason } from './PromptStrip';
+import './styles/question.css';
 
 export function QuestionForm({ variant = 'strip' }: { variant?: 'strip' | 'start' }) {
   const q = useApp((s) => s.question);

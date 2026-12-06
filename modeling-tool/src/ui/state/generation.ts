@@ -91,7 +91,7 @@ export async function send(text: string, opts: { mode?: 'new' | 'change'; allowS
   const ctx: GenCtx = { docId: s.docId, docTitle: s.title, baseEntryId: h0.cursor >= 0 ? h0.entries[h0.cursor]?.id ?? null : null, mode, answering: !!question, prompt: shownPrompt, startedAt: Date.now() };
   if (question) set((st) => ({ history: H.updateEntry(st.history, question.entryId, { answered: true, answers }) }));
   genDispatch({ type: 'send', ctx });
-  set((st) => ({ image: null, prompt: question ? st.prompt : '', offer: null, genSteps: [{ key: 'draft', label: question ? 'Claude entwirft mit deinen Antworten' : 'Claude entwirft', startedAt: ctx.startedAt }], historyOpen: st.historyOpen || (!!snap && window.innerWidth >= 1200) }));
+  set((st) => ({ image: null, prompt: question ? st.prompt : '', offer: null, genSteps: [{ key: 'draft', label: question ? 'Claude entwirft mit deinen Antworten' : 'Claude entwirft', startedAt: ctx.startedAt }] }));
   taskbar('running');
   const ac = new AbortController(); abort = ac;
   /** Steht der Nutzer noch im selben Bauteil? Sonst gehören Hinweise nicht in dessen Verlauf. */

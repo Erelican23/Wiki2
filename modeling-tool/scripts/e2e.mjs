@@ -276,7 +276,7 @@ await page.locator('[data-element="durchgang"]').click();
 await page.getByRole('radio', { name: 'M3' }).click();
 check('Ø-Feld zeigt Normwert M3 (3,4 mm)', (await page.getByTestId('insert-diameter').inputValue()) === '3,4');
 await page.getByTestId('insert-diameter').fill('4,5');
-await page.mouse.click(vb2.x + vb2.width / 2 + 180, vb2.y + vb2.height / 2);
+await page.screenshot({ path: join(out, 'DBG.png') }); await page.mouse.click(vb2.x + vb2.width / 2 + 180, vb2.y + vb2.height / 2);
 await page.waitForTimeout(400);
 const dIn = page.locator('[data-group^="Durchgangsbohrung M3"] input[data-param$="D"]');
 check('Eingefügte Bohrung hat Ø 4,5 mm als änderbares Maß', (await dIn.count()) === 1 && (await dIn.inputValue()) === '4,5', await dIn.inputValue().catch(() => '–'));
@@ -726,6 +726,67 @@ if (logDir) {
   await page.getByTestId('printer-select').selectOption('');
   await page.getByRole('checkbox', { name: /Claude nutzt diese Werte/ }).uncheck();
   await page.getByRole('button', { name: 'Speichern' }).click();
+}
+
+// 19) Schritt 6: Zoom, Maßfelder als Spinbutton, Werkzeugleiste, Tastatur in der Ansicht, Verlauf-Überlagerung
+{
+  await page.getByTestId('settings-dialog').waitFor({ state: 'detached' }).catch(() => {});
+  await page.locator('.readout .val').click(); await page.keyboard.press('Control+n'); await page.getByTestId('start').waitFor();
+  await page.getByTestId('project-menu').click(); await page.getByTestId('menu-templates').click(); await page.getByTestId('gallery').locator('[data-template="montageplatte"]').click(); await page.getByTestId('params').waitFor(); await page.waitForTimeout(800);
+  // Zoom (UX-009) – im Browser über CSS-Zoom, in der Desktop-App über den Electron-Zoomfaktor
+  await page.locator('.readout .val').click();
+  await page.keyboard.press('Control+Equal');
+  const z1 = await page.evaluate(() => document.documentElement.style.zoom);
+  await page.reload(); await page.getByTestId('params').waitFor();
+  const z2 = await page.evaluate(() => document.documentElement.style.zoom);
+  await page.keyboard.press('Control+0');
+  const z3 = await page.evaluate(() => document.documentElement.style.zoom);
+  check('Strg+Plus vergrößert auf 110 %, bleibt nach Neustart, Strg+0 setzt zurück (UX-009)', z1 === '1.1' && z2 === '1.1' && z3 === '', `${z1} / ${z2} / „${z3}“`);
+  // Spinbutton (UX-064)
+  const L = field('laenge');
+  const sem = await L.evaluate((e) => [e.getAttribute('role'), e.getAttribute('aria-valuetext'), e.getAttribute('aria-valuemin'), e.getAttribute('aria-valuemax')].join('|'));
+  check('Maßfeld ist Spinbutton mit „80 Millimeter“, Minimum und Maximum (UX-064)', sem === 'spinbutton|80 Millimeter|30|300', sem);
+  await L.focus(); await page.keyboard.press('PageUp'); await page.waitForTimeout(200);
+  const pu = await L.inputValue();
+  await page.keyboard.press('Home'); await page.waitForTimeout(200);
+  const home = await L.inputValue();
+  check('Bild auf = 10 Schritte, Pos1 = kleinster Wert', pu === '90' && home === '30', `${pu} / ${home}`);
+  await page.keyboard.press('Control+z'); await page.waitForTimeout(300);
+  await page.evaluate(() => document.activeElement?.blur());
+  // Klick auf die Einheit fokussiert das Feld (UX-018)
+  await page.locator('[data-field="breite"] .unit').click();
+  check('Klick auf „mm“ setzt den Fokus ins Maßfeld (UX-018)', await page.evaluate(() => document.activeElement?.getAttribute('data-param')) === 'breite');
+  // Werkzeugleiste mit einem Tab-Stopp (UX-065)
+  await page.getByTestId('tool-orbit').focus();
+  await page.keyboard.press('ArrowDown');
+  const afterArrow = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+  await page.keyboard.press('Tab');
+  const afterTab = await page.evaluate(() => !!document.activeElement?.closest('.rail'));
+  const tabStops = await page.locator('.rail button[tabindex="0"]').count();
+  check('Werkzeugleiste: Pfeil wählt innerhalb, Tab verlässt sie, ein Tab-Stopp (UX-065)', afterArrow === 'tool-insert' && !afterTab && tabStops === 1, `${afterArrow}, in Leiste nach Tab: ${afterTab}, Tab-Stopps ${tabStops}`);
+  // Tastatur in der Ansicht (UX-041)
+  const az = () => page.evaluate(() => { const v = window.__viewer; const o = v.camera.position.clone().sub(v.controls.target); return Math.atan2(o.y, o.x) * 180 / Math.PI; });
+  await page.getByTestId('viewer').focus();
+  const a0 = await az(); await page.keyboard.press('ArrowLeft'); const a1 = await az();
+  const d = ((a0 - a1) % 360 + 360) % 360;
+  check('Pfeil links in der fokussierten Ansicht dreht um 15° (UX-041)', Math.abs(d - 15) < 0.5, `${d.toFixed(2)}°`);
+  // Verlauf-Überlagerung bei 1000 × 640 (UX-035)
+  await page.setViewportSize({ width: 1000, height: 640 }); await page.waitForTimeout(300);
+  if (!(await page.locator('.hist').count())) await page.getByTestId('history-toggle').click();
+  await page.waitForTimeout(300);
+  const hb = await page.locator('.hist').boundingBox(), pb = await page.getByTestId('prompt').boundingBox();
+  check('1000 × 640: Eingabezeile bei offenem Verlauf vollständig sichtbar (UX-035)', !!hb && !!pb && hb.y + hb.height <= pb.y + 1 && pb.y + pb.height <= 641, `Verlauf bis ${hb && Math.round(hb.y + hb.height)}, Eingabe ab ${pb && Math.round(pb.y)}`);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
+  check('Esc schließt die Verlauf-Überlagerung', (await page.locator('.hist').count()) === 0);
+  await page.getByTestId('history-toggle').click(); await page.waitForTimeout(200);
+  await page.locator('#prompt-input').focus(); await page.waitForTimeout(200);
+  check('Fokus in der Eingabezeile schließt die Überlagerung', (await page.locator('.hist').count()) === 0);
+  // Verlauf bei 1426 px und leerem Speicher offen (UX-034)
+  await page.setViewportSize({ width: 1426, height: 780 });
+  await page.evaluate(() => localStorage.removeItem('dk.historyOpen')); await page.reload(); await page.getByTestId('params').waitFor(); await page.waitForTimeout(400);
+  check('1426 px, leerer Speicher: Verlauf offen (UX-034)', (await page.locator('.hist').count()) === 1);
+  await page.screenshot({ path: join(out, '19-1426.png') });
+  await page.setViewportSize({ width: 1440, height: 900 });
 }
 
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));

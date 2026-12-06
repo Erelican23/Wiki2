@@ -12,8 +12,9 @@ import { PALETTE } from '../core/place';
 import { Icon } from './icons';
 import * as A from './state/actions';
 import { set, useApp, type Tool } from './state/store';
-import { IconButton, Kbd } from './ui';
+import { IconButton, Kbd, useRovingToolbar } from './ui';
 import { DRAG_MIME, Viewer, type ViewerHandle, type ViewName } from './Viewer';
+import './styles/stage.css';
 
 const fmt = (n: number, d = 1) => formatGermanNumber(n, d);
 
@@ -82,8 +83,9 @@ const TOOLS: { id: Tool; icon: string; label: string; kbd: string }[] = [
 ];
 function ToolRail() {
   const tool = useApp((s) => s.tool);
+  const bar = useRovingToolbar<HTMLDivElement>('vertical');
   return (
-    <div className="rail" role="toolbar" aria-label="Werkzeuge" aria-orientation="vertical">
+    <div className="rail" role="toolbar" aria-label="Werkzeuge" aria-orientation="vertical" ref={bar}>
       {TOOLS.map((t) => <IconButton key={t.id} icon={t.icon} label={t.label} kbd={t.kbd} side="right" pressed={tool === t.id} className={tool === t.id ? 'on' : ''}
         onClick={() => A.setTool(t.id)} data-testid={`tool-${t.id}`} />)}
     </div>
@@ -285,8 +287,9 @@ function ViewControls() {
   const view = useApp((s) => s.view);
   const display = useApp((s) => s.display);
   const inspectorOpen = useApp((s) => s.inspectorOpen);
+  const bar = useRovingToolbar<HTMLDivElement>('horizontal');
   return (
-    <div className="views">
+    <div className="views" role="toolbar" aria-label="Ansicht und Anzeige" ref={bar}>
       <div className="seg icons" role="group" aria-label="Ansicht">
         {VIEWS.map(([v, ic, l], i) => <IconButton key={v} icon={ic} label={`Ansicht ${l}`} kbd={String(i + 1)} pressed={view === v} className={view === v ? 'on' : ''} onClick={() => A.setView(v)} />)}
         <IconButton icon="fit" label="Einpassen" kbd="F" onClick={() => A.setView(view)} />

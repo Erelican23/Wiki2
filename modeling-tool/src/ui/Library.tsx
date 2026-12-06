@@ -9,6 +9,7 @@ import { baseName } from './platform';
 import * as A from './state/actions';
 import { set, useApp } from './state/store';
 import { IconButton } from './ui';
+import './styles/library.css';
 
 const thumbCache = new Map<string, string | null>();
 function Thumb({ e }: { e: LibEntry }) {

@@ -130,6 +130,15 @@ Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippe
   (z. B. M3-Durchgang 3,0 + 0,3 = 3,3 mm); der Ausklapper nennt die Herkunft. Claude bekommt dasselbe Maß.
 - **Tastatur und Zugänglichkeit:** alle Symbolknöpfe mit Namen und Tooltip samt Kürzel, Dialoge mit Esc und Fokusfalle (Radix),
   Sprunglink „Zu den Maßen springen“, Übersicht der Kürzel mit `?`. Mindestfenster 1000 × 640.
+  **Größe der Oberfläche** 80–200 % mit Strg + Plus / Minus / 0, Strg + Mausrad oder in den Einstellungen (gemerkt); das Layout
+  bleibt ab 900 px Breite (bei 150 % also ab etwa 1350 px Fensterbreite) vollständig. Maßfelder sind Spinbuttons
+  (Bild auf/ab × 10, Strg+Pfeil × 0,1, Pos1/Ende = Grenzen; Klick auf „mm“ fokussiert das Feld). Werkzeugleisten haben einen
+  Tab-Stopp, Pfeiltasten wählen darin. Die fokussierte 3D-Ansicht dreht mit den Pfeiltasten um 15°, verschiebt mit Umschalt
+  und zoomt mit + / −. Fokus als 2-px-Umriss, Windows-Kontrastdesigns werden unterstützt, Klickziele mindestens 24 × 24 px.
+  Das Fenster startet passend zum Arbeitsbereich und merkt sich Größe, Position und Maximiert-Zustand.
+- **Verlauf:** ab 1360 px Breite offen, darunter zu; die eigene Wahl wird gemerkt. Er öffnet sich nicht von selbst; bei
+  geschlossenem Verlauf zeigt die Eingabezeile den Fortschritt. Unter 1200 px liegt er über dem Modell und schließt bei Klick
+  ins Modell, Esc oder Fokus in der Eingabezeile.
 
 ## Wie die App die Claude-Code-CLI verwendet
 

@@ -6,6 +6,7 @@ import { set, useApp } from './state/store';
 import { Icon } from './icons';
 import { baseName, isDesktop } from './platform';
 import { IconButton } from './ui';
+import './styles/topbar.css';
 
 const clock = (t: number) => new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 /** Speicherstand ohne Widerspruch: Bibliothek (immer) und, falls verknüpft, die Datei (UX-044) */

@@ -11,6 +11,7 @@ import { Icon } from './icons';
 import * as A from './state/actions';
 import { get, set, useApp } from './state/store';
 import { IconButton } from './ui';
+import './styles/history.css';
 
 const ICON: Record<H.EntryKind, string> = {
   create: 'spark', ai: 'spark', edit: 'ruler', element: 'plus', remove: 'trash', import: 'down', template: 'template', open: 'folder',

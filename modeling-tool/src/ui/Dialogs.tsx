@@ -10,6 +10,8 @@ import { TEMPLATES, useTemplateThumbs } from './PromptStrip';
 import * as A from './state/actions';
 import { get, set, useApp, type CliStatus } from './state/store';
 import { IconButton } from './ui';
+import './styles/dialogs.css';
+import { getZoom, onZoom, setZoom, ZOOM_STEPS } from './zoom';
 
 const fmt = (n: number, d = 1) => formatGermanNumber(n, d);
 
@@ -116,7 +118,7 @@ function TrashDialog({ onClose }: { onClose: () => void }) {
 const KEYS: [string, string][] = [
   ['Strg+Z / Strg+Y', 'Rückgängig / Wiederholen'], ['Strg+S', 'Verknüpfte Datei aktualisieren bzw. als Datei exportieren'], ['Strg+Umschalt+S', 'Als Datei exportieren'], ['Strg+O', 'Datei öffnen'], ['Strg+N', 'Neues Bauteil'],
   ['Strg+E', 'Primärer Export (an den Slicer bzw. 3MF speichern)'], ['Strg+Umschalt+E', 'STL speichern'], ['V', 'Drehen'], ['I', 'Einfügen'], ['M', 'Messen'], ['S', 'Schnitt'], ['1 bis 4', 'Ansicht Iso, Oben, Vorne, Seite'], ['F', 'Einpassen'],
-  ['Esc', 'Werkzeug beenden'], ['↑ / ↓ im Maßfeld', 'Schritt (mit Umschalt × 10)'], ['Enter in der Eingabezeile', 'Senden (Umschalt+Enter: neue Zeile)'], ['Strg+V', 'Bild einfügen'], ['?', 'Diese Übersicht'],
+  ['Esc', 'Werkzeug beenden'], ['↑ / ↓ im Maßfeld', 'Schritt (Umschalt oder Bild auf/ab × 10, Strg × 0,1)'], ['Pos1 / Ende im Maßfeld', 'Kleinster / größter Wert'], ['Pfeiltasten in der Modellansicht', 'Drehen um 15° (Umschalt: verschieben), + / − zoomen'], ['Strg + Plus / Minus / 0', 'Oberfläche größer / kleiner / 100 %'], ['Enter in der Eingabezeile', 'Senden (Umschalt+Enter: neue Zeile)'], ['Strg+V', 'Bild einfügen'], ['?', 'Diese Übersicht'],
 ];
 function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   return (
@@ -173,6 +175,7 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
             <button key={l} type="button" role="radio" aria-checked={(s.theme ?? null) === v} className={(s.theme ?? null) === v ? 'on' : ''} onClick={() => { touched.current = true; setS({ ...s, theme: v }); A.applyTheme({ ...s, theme: v }); }}>{l}</button>
           ))}
         </div>
+        <UiZoomSetting />
 
         <h3>Claude</h3>
         {status === 'loading' ? <p className="hint"><span className="spin" /> Prüfe Claude …</p> : status === null ? <p className="hint">Lokaler Dienst nicht erreichbar.</p> : (
@@ -343,3 +346,19 @@ export function NoticeBar() {
     </div>
   );
 }
+
+/** Größe der Oberfläche (UX-009): wirkt sofort, wie Strg+Plus/Minus */
+function UiZoomSetting() {
+  const [z, setZ] = useState(getZoom());
+  useEffect(() => onZoom(setZ), []);
+  return (
+    <div className="inrow" style={{ marginTop: 8 }}>
+      <label className="lbl" htmlFor="ui-zoom">Größe der Oberfläche</label>
+      <select id="ui-zoom" className="txt" data-testid="ui-zoom" value={String(z)} onChange={(e) => setZoom(Number(e.target.value))} style={{ width: 'auto' }}>
+        {ZOOM_STEPS.map((v) => <option key={v} value={String(v)}>{Math.round(v * 100)} %</option>)}
+      </select>
+      <span className="small">Strg + Plus / Minus, Strg + 0 setzt zurück</span>
+    </div>
+  );
+}
+

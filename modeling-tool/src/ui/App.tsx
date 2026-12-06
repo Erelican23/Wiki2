@@ -14,6 +14,7 @@ import * as A from './state/actions';
 import { get, set, useApp } from './state/store';
 import { TopBar } from './TopBar';
 import { desktop } from './platform';
+import './styles/app.css';
 
 export function App() {
   const hasModel = useApp((s) => !!s.shown);
@@ -72,6 +73,14 @@ export function App() {
     return () => { window.removeEventListener('paste', onPaste); window.removeEventListener('drop', onDrop); window.removeEventListener('dragover', onOver); };
   }, []);
 
+  // Verlauf als Überlagerung: Klick ins Modell oder Fokus in der Eingabezeile schließt ihn (UX-035)
+  useEffect(() => {
+    const down = (e: PointerEvent) => { if ((e.target as HTMLElement)?.closest?.('.stage')) A.closeHistoryOverlay(); };
+    const focus = (e: FocusEvent) => { if ((e.target as HTMLElement)?.id === 'prompt-input') A.closeHistoryOverlay(); };
+    window.addEventListener('pointerdown', down, true); window.addEventListener('focusin', focus);
+    return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('focusin', focus); };
+  }, []);
+
   // Tastenkürzel
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -95,6 +104,7 @@ export function App() {
       if (e.altKey || inDialog) return;
       const s = get();
       if (k === 'escape') {
+        if (A.closeHistoryOverlay()) { e.preventDefault(); return; }
         if (s.newPartHint) set({ newPartHint: null });
         else if (s.tool !== 'orbit') A.setTool('orbit');
         else if (s.compare) A.endCompare();

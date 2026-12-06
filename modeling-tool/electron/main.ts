@@ -17,6 +17,7 @@ process.env.DRUCKTEIL_SETTINGS ??= join(app.getPath('userData'), 'settings.json'
 
 import { startServer } from '../server/app';
 import { registerIpc } from './ipc';
+import { initialWindowState, MIN_H, MIN_W, trackWindowState } from './windowState';
 
 let win: BrowserWindow | null = null;
 
@@ -50,8 +51,9 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
       return;
     }
+    const ws = initialWindowState();
     win = new BrowserWindow({
-      width: 1440, height: 900, minWidth: 1000, minHeight: 640,
+      ...ws.bounds, minWidth: MIN_W, minHeight: MIN_H,
       title: 'MorphSmith',
       backgroundColor: '#eceef0',
       autoHideMenuBar: true,
@@ -60,6 +62,7 @@ if (!app.requestSingleInstanceLock()) {
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, 'preload.cjs') },
     });
     win.removeMenu();
+    trackWindowState(win);
     // Schließen: erst die Oberfläche sichern lassen; antwortet sie nicht binnen 4 s, trotzdem schließen
     let closing = false;
     let closeTimer: NodeJS.Timeout | undefined;
@@ -77,7 +80,7 @@ if (!app.requestSingleInstanceLock()) {
     // Absturz der Oberfläche: neu laden (die automatische Sicherung stellt das Bauteil wieder her)
     win.webContents.on('did-start-navigation', (_e, _url, _inPlace, isMain) => { if (isMain) rendererReady = false; });
     win.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') setTimeout(() => win?.webContents.reload(), 300); });
-    win.once('ready-to-show', () => win?.show());
+    win.once('ready-to-show', () => { if (ws.maximized) win?.maximize(); win?.show(); });
     // Externe Links im Standardbrowser öffnen, nie im App-Fenster
     win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
     win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(`http://127.0.0.1:${port}`)) { e.preventDefault(); shell.openExternal(url); } });

@@ -44,4 +44,7 @@ export function setView(v: ViewName) { set({ view: v }); viewerSetView?.(v); }
 export const focusCheck = (id: string) => set((s) => ({ focusCheck: s.focusCheck === id ? null : id }));
 export const toggleDisplay = (k: 'dims' | 'edges' | 'grid' | 'overhangs') => set((s) => ({ display: { ...s.display, [k]: !s.display[k] } }));
 export function toggleRatioLock() { set((s) => ({ ratioLock: !s.ratioLock })); }
+/** Verlauf als Überlagerung (schmales Fenster) schließen, ohne die gespeicherte Wahl zu ändern (UX-035) */
+export const historyIsOverlay = () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 1199px)').matches;
+export function closeHistoryOverlay() { if (get().historyOpen && historyIsOverlay()) { set({ historyOpen: false }); return true; } return false; }
 export function toggleHistory() { const o = !get().historyOpen; set({ historyOpen: o }); try { localStorage.setItem('dk.historyOpen', o ? '1' : '0'); } catch { /* egal */ } }

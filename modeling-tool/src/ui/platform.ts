@@ -25,6 +25,8 @@ interface DesktopApi {
   /** Läuft das Programm schon? (Prozessliste) */
   isRunning?(exe: string): Promise<boolean>;
   showInFolder?(path: string): void;
+  /** Größe der Oberfläche (Electron-Zoomfaktor) */
+  setZoom?(factor: number): void;
 }
 
 /** Schreibfehler mit verständlicher Ursache (vom Hauptprozess) */

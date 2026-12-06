@@ -15,6 +15,8 @@ import type { GenCtx, GenState } from './genMachine';
 import type { HistoryEntry } from '../../core/history';
 import type { Measurement, ViewName } from '../Viewer';
 
+/** Ab dieser Breite (CSS-px) ist der Verlauf ohne gespeicherte Wahl offen; das Modell behält ≥ 800 px (UX-034) */
+export const HISTORY_OPEN_AT = 1360;
 export interface CliStatus { cli: string; source: string; version: string | null; loggedIn: boolean | null }
 export interface Shown { model: ModelDoc; values: Record<string, number>; result: Computed; triangles: Float32Array }
 export type Tool = 'orbit' | 'insert' | 'measure' | 'cut';
@@ -112,7 +114,7 @@ export const initialState = (): AppState => ({
   busy: null, question: null, qAnswers: [], genSteps: [], image: null, newPartHint: null, prompt: '', ratioLock: true,
   tool: 'orbit', insert: { item: 'durchgang', standard: 'M3', diameter: null }, clip: { axis: 'x', pos: 0.5, flip: false }, measurement: null, compare: null,
   display: { dims: true, edges: true, grid: true, overhangs: false }, focusCheck: null, view: 'iso', fitKey: 0, checks: null, highlight: [], focusGroup: null, computing: false, importing: null,
-  historyOpen: readPref('dk.historyOpen', typeof window !== 'undefined' ? window.innerWidth >= 1440 : true), inspectorOpen: true,
+  historyOpen: readPref('dk.historyOpen', typeof window !== 'undefined' ? window.innerWidth >= HISTORY_OPEN_AT : true), inspectorOpen: true,
   dialog: null, bigImport: null, pick3mf: null, notice: null, cli: undefined, settings: {}, dark: false,
 });
 

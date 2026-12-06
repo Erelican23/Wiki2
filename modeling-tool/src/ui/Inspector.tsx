@@ -13,6 +13,7 @@ import * as A from './state/actions';
 import { set, useApp } from './state/store';
 import { IconButton, Tip } from './ui';
 import { CheckItem } from './Stage';
+import './styles/inspector.css';
 
 const fmt = (n: number, d = 2) => formatGermanNumber(n, d);
 const numOr = (v: Param['min'], scope: Record<string, number>, fallback: number) => {
@@ -148,6 +149,9 @@ export function Inspector() {
   );
 }
 
+/** Einheit für Screenreader ausgeschrieben */
+const unitWord = (u: string) => ({ mm: 'Millimeter', '°': 'Grad', '%': 'Prozent', cm: 'Zentimeter' } as Record<string, string>)[u] ?? u;
+
 function ParamRow({ param, value, scope, error, locked, flash }: { param: Param; value: number; scope: Record<string, number>; error?: string; locked: boolean; flash: boolean }) {
   const [text, setText] = useState(fmt(value, 3));
   const [bad, setBad] = useState(false);
@@ -168,8 +172,10 @@ function ParamRow({ param, value, scope, error, locked, flash }: { param: Param;
   const bump = (dir: 1 | -1, factor = 1) => {
     const n = parseGermanNumber(text);
     const base = Number.isNaN(n) ? value : n;
-    commit(fmt(Number((Math.round((base + dir * step * factor) / step) * step).toFixed(6)), 3));
+    const q = step * Math.min(1, factor); // Strg: Zehntelschritte, sonst auf das Raster runden
+    commit(fmt(Number((Math.round((base + dir * step * factor) / q) * q).toFixed(6)), 3));
   };
+  const toEdge = (n: number) => commit(fmt(n, 3));
   const changed = Math.abs(value - param.value) > 1e-9;
   const invalid = bad || !!error;
   const sugg = param.source === 'vorschlag';
@@ -188,12 +194,21 @@ function ParamRow({ param, value, scope, error, locked, flash }: { param: Param;
         {changed && <IconButton icon="reset" size={13} className="reset" label={`Zurück auf ${fmt(param.value, 3)} ${param.unit}`} onClick={() => A.resetParam(param.id)} side="left" />}
         <IconButton icon={locked ? 'lock' : 'unlock'} size={13} className={`lock ${locked ? 'on' : ''}`} pressed={locked}
           label={locked ? `${param.label} gesperrt: Claude ändert diesen Wert nicht` : `${param.label} sperren, damit Claude ihn nicht ändert`} onClick={() => A.toggleLock(param.id)} side="left" />
-        <div className="num">
+        {/* Klick auf Rahmen oder Einheit setzt den Fokus ins Feld (UX-018) */}
+        <div className="num" onMouseDown={(e) => { const inp = e.currentTarget.querySelector('input'); if (inp && e.target !== inp) { e.preventDefault(); inp.focus(); inp.select(); } }}>
           <input id={id} data-param={param.id} inputMode="decimal" value={text} aria-invalid={invalid} aria-describedby={invalid ? msgId : undefined}
+            role="spinbutton" aria-valuenow={Number.isFinite(value) ? value : undefined} aria-valuemin={min} aria-valuemax={max}
+            aria-valuetext={`${fmt(value, 3)} ${unitWord(param.unit)}`}
             onChange={(e) => commit(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'ArrowUp') { e.preventDefault(); bump(1, e.shiftKey ? 10 : 1); }
-              if (e.key === 'ArrowDown') { e.preventDefault(); bump(-1, e.shiftKey ? 10 : 1); }
+              // Spinbutton-Tasten (UX-064): Umschalt oder Bild auf/ab × 10, Strg × 0,1, Pos1/Ende = Grenzen
+              const f = e.shiftKey ? 10 : e.ctrlKey || e.metaKey ? 0.1 : 1;
+              if (e.key === 'ArrowUp') { e.preventDefault(); bump(1, f); }
+              if (e.key === 'ArrowDown') { e.preventDefault(); bump(-1, f); }
+              if (e.key === 'PageUp') { e.preventDefault(); bump(1, 10); }
+              if (e.key === 'PageDown') { e.preventDefault(); bump(-1, 10); }
+              if (e.key === 'Home') { e.preventDefault(); toEdge(min); }
+              if (e.key === 'End') { e.preventDefault(); toEdge(max); }
               if (e.key === 'Escape' && bad) { e.preventDefault(); setText(fmt(value, 3)); setBad(false); A.revertDraft(); }
             }} />
           <span className="unit">{param.unit}</span>

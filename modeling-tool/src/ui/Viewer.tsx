@@ -337,6 +337,31 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
     c.render();
   };
   useImperativeHandle(ref, () => ({ setView }));
+  /** Tastatur in der fokussierten Ansicht (UX-041): Pfeile drehen um 15°, Umschalt+Pfeile verschieben, +/− zoomen */
+  const onKey = (e: React.KeyboardEvent) => {
+    const c = ctx.current; if (!c || e.ctrlKey || e.metaKey || e.altKey) return;
+    const { camera, controls } = c;
+    const k = e.key;
+    if (k === '+' || k === '=' || k === '-') {
+      camera.zoom *= k === '-' ? 1 / 1.2 : 1.2; camera.updateProjectionMatrix();
+    } else if (k.startsWith('Arrow') && e.shiftKey) {
+      const w = (camera.right - camera.left) / camera.zoom * 0.05, h = (camera.top - camera.bottom) / camera.zoom * 0.05;
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+      const d = k === 'ArrowLeft' ? right.multiplyScalar(w) : k === 'ArrowRight' ? right.multiplyScalar(-w) : k === 'ArrowUp' ? up.multiplyScalar(-h) : up.multiplyScalar(h);
+      camera.position.add(d); controls.target.add(d);
+    } else if (k.startsWith('Arrow')) {
+      const off = camera.position.clone().sub(controls.target);
+      const r = off.length();
+      let az = Math.atan2(off.y, off.x), pol = Math.acos(Math.min(1, Math.max(-1, off.z / r)));
+      const step = Math.PI / 12;
+      if (k === 'ArrowLeft') az -= step; else if (k === 'ArrowRight') az += step;
+      else if (k === 'ArrowUp') pol = Math.max(0.01, pol - step); else pol = Math.min(Math.PI - 0.01, pol + step);
+      off.set(r * Math.sin(pol) * Math.cos(az), r * Math.sin(pol) * Math.sin(az), r * Math.cos(pol));
+      camera.position.copy(controls.target).add(off);
+    } else return;
+    e.preventDefault(); e.stopPropagation();
+    controls.update(); c.render();
+  };
   // Messung verwerfen, wenn das Werkzeug aus ist oder sich die Geometrie ändert
   useEffect(() => {
     const c = ctx.current as unknown as { clearMeasure?: () => void } | null;
@@ -347,7 +372,8 @@ export const Viewer = forwardRef<ViewerHandle, ViewerProps>(function Viewer(prop
   useEffect(() => { if (fitKey > 0) setView('iso'); }, [fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="viewer-canvas" ref={host} data-testid="viewer">
+    <div className="viewer-canvas" ref={host} data-testid="viewer" tabIndex={0} role="application" onKeyDown={onKey}
+      aria-label="3D-Ansicht des Bauteils. Pfeiltasten drehen, Umschalt und Pfeiltasten verschieben, Plus und Minus zoomen.">
       <div className="dim-labels" ref={labels} />
       <div className="dim-labels"><span className="dimlabel meas" ref={measLabel} style={{ display: 'none' }} data-testid="measure-label" /></div>
     </div>
