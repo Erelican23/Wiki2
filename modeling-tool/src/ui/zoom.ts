@@ -1,5 +1,6 @@
 /**
- * Größe der Oberfläche (UX-009): Strg+Plus/Minus/0 und Strg+Mausrad, 80–200 %, gespeichert.
+ * Größe der Oberfläche (UX-009): Einstellung im Dialog plus Strg+Plus/Minus/0, 80–200 %, gespeichert.
+ * Strg+Mausrad und Zwei-Finger-Zoom am Touchpad vergrößern NICHT die Oberfläche, sondern nur die 3D-Ansicht.
  * In der Desktop-App über den Zoomfaktor von Electron (wie Browser-Zoom, alle Maße bleiben stimmig),
  * im Browser über CSS-Zoom (nur für die Entwicklung).
  */
@@ -40,10 +41,20 @@ export function initZoom() {
     else if (e.key === '-' || e.code === 'NumpadSubtract') { e.preventDefault(); zoomStep(-1); }
     else if (e.key === '0' || e.code === 'Numpad0') { e.preventDefault(); setZoom(1); }
   }, true);
-  // Strg+Mausrad (auch Zwei-Finger-Zoom am Touchpad) vergrößert die Oberfläche, nicht das Modell
-  window.addEventListener('wheel', (e) => {
-    if (!e.ctrlKey) return;
-    e.preventDefault(); e.stopPropagation();
-    zoomStep(e.deltaY < 0 ? 1 : -1);
-  }, { capture: true, passive: false });
+  // Strg+Mausrad und Zwei-Finger-Zoom (Chromium meldet ihn als Rad-Ereignis mit ctrlKey) ändern nie die Oberfläche:
+  // außerhalb der Ansicht passiert nichts (auch kein Seiten-Zoom), in der Ansicht zoomt OrbitControls das Modell.
+  window.addEventListener('wheel', onCtrlWheel, { capture: true, passive: false });
+}
+
+/** Ein echtes Mausrad liefert große Schritte (≈ 100); OrbitControls verzehnfacht Rad-Ereignisse mit ctrlKey (für den
+ *  Touchpad-Zoom mit kleinen Schritten). Große Strg-Schritte gehen deshalb ohne ctrlKey an die Ansicht weiter. */
+export function onCtrlWheel(e: WheelEvent) {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  const t = e.target as Element | null;
+  const inView = !!t?.closest?.('canvas') && !!t.closest('.stage');
+  if (!inView || !t) { e.stopPropagation(); return; }
+  if (Math.abs(e.deltaY) < 50 || e.deltaMode !== 0) return; // Touchpad: so lassen
+  e.stopPropagation();
+  t.dispatchEvent(new WheelEvent('wheel', { deltaX: e.deltaX, deltaY: e.deltaY, deltaMode: e.deltaMode, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, bubbles: true, cancelable: true }));
 }

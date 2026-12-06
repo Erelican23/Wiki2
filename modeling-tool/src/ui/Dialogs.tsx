@@ -372,7 +372,7 @@ function UiZoomSetting() {
       <select id="ui-zoom" className="txt" data-testid="ui-zoom" value={String(z)} onChange={(e) => setZoom(Number(e.target.value))} style={{ width: 'auto' }}>
         {ZOOM_STEPS.map((v) => <option key={v} value={String(v)}>{Math.round(v * 100)} %</option>)}
       </select>
-      <span className="small">Strg + Plus / Minus, Strg + 0 setzt zurück</span>
+      <span className="small">Auch per Strg + Plus / Minus, Strg + 0 setzt zurück. Mausrad und Touchpad zoomen nur das Modell.</span>
     </div>
   );
 }
