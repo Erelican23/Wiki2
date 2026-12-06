@@ -1,6 +1,6 @@
 {
   "name": "morphsmith",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "MorphSmith: funktionale 3D-Druckteile per Texteingabe entwerfen (Claude-Code-CLI + JSCAD + Three.js)",
   "scripts": {
     "start": "concurrently -k -n backend,web -c blue,green \"npm:server\" \"npm:web\"",
