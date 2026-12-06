@@ -12,6 +12,13 @@ describe('Zustandsautomat der Generierung (UX-030)', () => {
     expect(r.phase).toBe('running');
     expect(genReduce(r, { type: 'model' })).toEqual(idle);
   });
+  it('Änderung während offener Rückfrage: danach ist die Rückfrage wieder offen (UX-005)', () => {
+    const r = genReduce({ phase: 'question', question: q }, { type: 'send', ctx: ctx({ mode: 'change' }) });
+    expect(r.phase).toBe('running');
+    expect(genReduce(r, { type: 'model' })).toEqual({ phase: 'question', question: q });
+    const n = genReduce({ phase: 'question', question: q }, { type: 'send', ctx: ctx({ mode: 'new' }) });
+    expect(genReduce(n, { type: 'model' })).toEqual(idle);
+  });
   it('running → question → running → idle', () => {
     const r = genReduce(genReduce(idle, { type: 'send', ctx: ctx({ mode: 'new' }) }), { type: 'question', question: q });
     expect(r).toEqual({ phase: 'question', question: q });

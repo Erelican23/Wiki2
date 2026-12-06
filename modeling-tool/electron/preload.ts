@@ -17,5 +17,6 @@ contextBridge.exposeInMainWorld('desktop', {
   /** Schließen: Hauptprozess fragt an, Oberfläche sichert und antwortet mit 'ok' (schließen) oder 'wait' (Rückfrage läuft) */
   onCloseRequest: (cb: () => void) => { ipcRenderer.on('close-request', () => cb()); },
   closeReply: (r: 'ok' | 'wait') => ipcRenderer.send('close-reply', r),
+  genProgress: (state: 'running' | 'done' | 'idle') => ipcRenderer.send('gen-progress', state),
   onOpenFile: (cb: (p: string) => void) => { ipcRenderer.on('open-file', (_e, p: string) => cb(p)); ipcRenderer.send('renderer-ready'); },
 });

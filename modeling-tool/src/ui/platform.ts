@@ -20,6 +20,8 @@ interface DesktopApi {
   /** Datei per Doppelklick oder „Öffnen mit“ (auch bei schon laufender App) */
   onOpenFile?(cb: (path: string) => void): void;
   closeReply?(r: 'ok' | 'wait'): void;
+  /** Taskleiste: Fortschritt während der Generierung, Blinken bei Ende im Hintergrund (UX-037) */
+  genProgress?(state: 'running' | 'done' | 'idle'): void;
 }
 
 /** Schreibfehler mit verständlicher Ursache (vom Hauptprozess) */
@@ -27,6 +29,9 @@ export class SaveError extends Error {}
 
 export const desktop: DesktopApi | undefined = (window as unknown as { desktop?: DesktopApi }).desktop;
 export const isDesktop = !!desktop;
+
+/** Taskleisten-Signal; im Browser ohne Wirkung */
+export const taskbar = (state: 'running' | 'done' | 'idle') => desktop?.genProgress?.(state);
 
 export async function saveAs(defaultName: string, data: string | ArrayBuffer | Uint8Array, kind: 'morph' | 'json' | 'stl' | '3mf', path?: string): Promise<string | null> {
   const filters = { morph: [{ name: 'MorphSmith-Bauteil', extensions: ['morph'] }], json: [{ name: 'MorphSmith-Projekt (alt)', extensions: ['json'] }], stl: [{ name: 'STL', extensions: ['stl'] }], '3mf': [{ name: '3MF', extensions: ['3mf'] }] }[kind];

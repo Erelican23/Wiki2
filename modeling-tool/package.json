@@ -11,6 +11,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "acceptance": "tsx scripts/acceptance.ts",
+    "bench": "tsx scripts/bench.ts",
     "build:electron": "esbuild electron/main.ts --bundle --platform=node --format=cjs --target=node20 --external:electron --outfile=dist-electron/main.cjs && esbuild electron/preload.ts --bundle --platform=node --format=cjs --target=node20 --external:electron --outfile=dist-electron/preload.cjs",
     "desktop": "vite build && npm run build:electron && electron .",
     "dist": "vite build && npm run build:electron && electron-builder --win --x64"

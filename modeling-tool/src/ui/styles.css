@@ -269,7 +269,8 @@ code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--f12);
 .p label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
 .p .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .p label.sugg .name { border-bottom: 1.5px dotted var(--warn); }
-.p .mod { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+.p .mod { display: inline-flex; color: var(--accent-ink); flex: none; }
+.p .mod.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .p .ib { width: 26px; height: 26px; }
 .p .lock { color: var(--text-3); }
 .p .lock:not(.on) { opacity: .55; }
@@ -372,3 +373,41 @@ code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--f12);
 .lib-item:hover .lib-del, .lib-item:focus-within .lib-del { opacity: 1; }
 .lib-f { display: flex; gap: 16px; margin-top: 6px; }
 .trash-row { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; cursor: default; }
+
+/* ---------- Schritt 4: Rückfrage-Formular, Fortschritt, Hand-Werte, Fähigkeiten ---------- */
+.qform { border: 1px solid var(--accent); background: var(--panel); border-radius: var(--r2); padding: 10px 12px; margin-bottom: 8px; box-shadow: var(--shadow); max-height: 46vh; overflow: auto; }
+.qform.start { margin-bottom: 0; }
+.qform-h { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.qform-h > .i { color: var(--accent-ink); }
+.qform-h .small { color: var(--text-3); }
+.qf + .qf { margin-top: 10px; }
+.qf label { display: block; font-weight: 500; margin-bottom: 4px; }
+.qf-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.qf-row .txt { flex: 1 1 160px; min-width: 140px; }
+.chip.on { border-color: var(--accent); background: var(--accent-weak); color: var(--accent-ink); }
+.qform-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.qform-note { color: var(--text-3); margin-left: auto; }
+.q-a { color: var(--accent-ink); font-size: var(--f12); }
+.steps { list-style: none; margin: 6px 0 0 30px; padding: 0; font-size: var(--f12); }
+.steps li { display: flex; align-items: center; gap: 6px; color: var(--text-2); padding: 1px 0; }
+.steps li.done { color: var(--text-3); }
+.steps li.now { color: var(--text); font-weight: 500; }
+.steps .st-l { flex: 1; }
+.steps .st-t { font-variant-numeric: tabular-nums; color: var(--text-3); }
+.overrode { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 0 30px; padding: 6px 8px; border-radius: var(--r2); background: var(--warn-weak); font-size: var(--f12); }
+.overrode > .i { color: var(--warn); }
+.overrode span { flex: 1 1 200px; }
+.caps { font-size: var(--f12); color: var(--text-2); margin: 8px 0 0; }
+.caps b { color: var(--text); font-weight: 600; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent-ink); text-decoration: underline; cursor: pointer; font: inherit; }
+.caps-pop { max-width: 420px; font-size: var(--f12); }
+.caps-pop ul { margin: 4px 0 8px; padding-left: 18px; }
+.set-test { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.set-test .res { font-size: var(--f12); }
+.set-test .res.ok { color: var(--ok); }
+.set-test .res.bad { color: var(--err); }
+.genlog { margin-top: 6px; font-size: var(--f12); }
+.genlog table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+.genlog th, .genlog td { text-align: left; padding: 2px 6px 2px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+/* Offenes Rückfrage-Formular nicht mit Meldungen verdecken */
+body:has(.qform.strip) .notice { bottom: auto; top: 76px; }

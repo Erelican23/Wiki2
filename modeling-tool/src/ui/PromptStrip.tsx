@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import templates from '../templates/templates.json';
 import { evaluateModel, triangulate } from '../core/geometry';
 import { defaultValues, type ModelDoc } from '../core/model';
-import { Busy, ErrorActions, QuestionCard, TechDetails } from './HistoryPanel';
+import { Busy, ErrorActions, TechDetails } from './HistoryPanel';
+import { Capabilities, QuestionForm } from './Question';
 import { LibraryGrid } from './Library';
 import { Icon } from './icons';
 import { baseName, isDesktop } from './platform';
@@ -67,7 +68,7 @@ function LengthHint({ text }: { text: string }) {
   return <span className={`len ${n > A.MAX_PROMPT ? 'over' : ''}`} role={n > A.MAX_PROMPT ? 'alert' : undefined} data-testid="prompt-length">{n.toLocaleString('de-DE')} / {A.MAX_PROMPT.toLocaleString('de-DE')}{n > A.MAX_PROMPT ? ' Zeichen, bitte kürzen' : ''}</span>;
 }
 const tooLong = (t: string) => t.trim().length > A.MAX_PROMPT;
-const notReadyReason = (c: CliStatus | null | undefined, online: boolean) => (cliReady(c, online) ? undefined : `${cliLabel(c, online)}. Maße ändern, Einfügen und Export gehen weiter.`);
+export const notReadyReason = (c: CliStatus | null | undefined, online: boolean) => (cliReady(c, online) ? undefined : `${cliLabel(c, online)}. Maße ändern, Einfügen und Export gehen weiter.`);
 
 function useAutoGrow(value: string, maxRows: number) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -123,28 +124,28 @@ export function OfferCard() {
 export function PromptStrip() {
   const text = useApp((s) => s.prompt);
   const busy = useApp((s) => !!s.busy);
-  const question = useApp((s) => !!s.question);
   const historyOpen = useApp((s) => s.historyOpen);
   const cli = useApp((s) => s.cli);
   const online = useApp((s) => s.online);
   const ta = useAutoGrow(text, 4);
   const blocked = busy || !text.trim() || tooLong(text) || !cliReady(cli, online);
   const go = (mode?: 'new' | 'change') => { if (!blocked) void A.send(text, mode ? { mode } : {}); };
-  const placeholder = question ? 'Antwort auf die Rückfrage' : 'Änderung beschreiben, z. B. „Bohrungen durch Langlöcher ersetzen“';
+  const placeholder = 'Änderung beschreiben, z. B. „Bohrungen durch Langlöcher ersetzen“';
   return (
     <section className="prompt" data-testid="prompt" aria-label="Eingabe an Claude">
+      <QuestionForm />
       <OfferCard />
       <NewPartHint />
       <div className="prompt-row">
         {!historyOpen && <IconButton icon="history" label="Verlauf einblenden" onClick={A.toggleHistory} side="top" data-testid="history-toggle" />}
         <IconButton icon="image" label="Skizze oder Foto anhängen (auch Einfügen mit Strg+V)" onClick={() => void A.pickImage()} disabled={busy} side="top" />
         <ImageChip />
-        <textarea id="prompt-input" ref={ta} rows={1} value={text} disabled={busy} placeholder={placeholder} aria-label={question ? 'Antwort an Claude' : 'Änderung an Claude'}
+        <textarea id="prompt-input" ref={ta} rows={1} value={text} disabled={busy} placeholder={placeholder} aria-label="Änderung an Claude"
           onChange={(e) => set({ prompt: e.target.value, newPartHint: null })}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
         <LengthHint text={text} />
-        {!question && <button type="button" className="btn ghost" disabled={blocked} onClick={() => go('new')} title={notReadyReason(cli, online) ?? 'Text als neues Bauteil an Claude schicken'} data-testid="send-new">Neues Bauteil</button>}
-        <button type="button" className="btn primary" disabled={blocked} onClick={() => go()} title={notReadyReason(cli, online)} data-testid="send"><Icon name="send" />{question ? 'Antworten' : 'Ändern'}</button>
+        <button type="button" className="btn ghost" disabled={blocked} onClick={() => go('new')} title={notReadyReason(cli, online) ?? 'Text als neues Bauteil an Claude schicken'} data-testid="send-new">Neues Bauteil</button>
+        <button type="button" className="btn primary" disabled={blocked} onClick={() => go()} title={notReadyReason(cli, online)} data-testid="send"><Icon name="send" />Ändern</button>
         <CliStatusButton />
       </div>
     </section>
@@ -157,7 +158,6 @@ export function StartScreen() {
   const text = useApp((s) => s.prompt);
   const busy = useApp((s) => !!s.busy);
   const question = useApp((s) => s.question);
-  const qEntry = useApp((s) => (s.question ? s.history.entries.find((e) => e.id === s.question!.entryId) : undefined));
   const libraryEmpty = useApp((s) => !s.library?.length);
   const restoring = useApp((s) => s.restoring);
   const cli = useApp((s) => s.cli);
@@ -175,10 +175,10 @@ export function StartScreen() {
         <h1>Was soll gedruckt werden?</h1>
         <p className="lead">Bauteil mit den wichtigen Maßen beschreiben. Fehlende Maße fragt Claude nach oder schlägt sie vor.</p>
         <OfferCard />
-        {question && qEntry?.questions && <div className="start-q"><b>Claude fragt nach</b><QuestionCard questions={qEntry.questions} hints={qEntry.hints} active={!busy} /></div>}
-        <div className={`start-box ${busy ? 'is-busy' : ''}`}>
-          <textarea id="prompt-input" ref={ta} rows={2} value={text} disabled={busy} aria-label={question ? 'Antwort an Claude' : 'Bauteil beschreiben'}
-            placeholder={question ? 'Antwort auf die Rückfrage' : 'z. B. „U-Halter für ein Netzteil 60 × 30 mm, 3 mm Wand, zum Anschrauben“'}
+        {question && <div className="start-q"><QuestionForm variant="start" />{busy && <div className="start-box is-busy"><Busy compact /></div>}</div>}
+        {!question && <div className={`start-box ${busy ? 'is-busy' : ''}`}>
+          <textarea id="prompt-input" ref={ta} rows={2} value={text} disabled={busy} aria-label="Bauteil beschreiben"
+            placeholder="z. B. „U-Halter für ein Netzteil 60 × 30 mm, 3 mm Wand, zum Anschrauben“"
             onChange={(e) => set({ prompt: e.target.value })}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
           <div className="start-bar">
@@ -187,10 +187,11 @@ export function StartScreen() {
             <div className="grow" />
             <LengthHint text={text} />
             <CliStatusButton />
-            <button type="button" className="btn primary" disabled={busy || !text.trim() || tooLong(text) || !cliReady(cli, online)} title={notReadyReason(cli, online)} onClick={go} data-testid="send"><Icon name="send" />{question ? 'Antworten' : 'Erstellen'}</button>
+            <button type="button" className="btn primary" disabled={busy || !text.trim() || tooLong(text) || !cliReady(cli, online)} title={notReadyReason(cli, online)} onClick={go} data-testid="send"><Icon name="send" />Erstellen</button>
           </div>
           {busy && <Busy compact />}
-        </div>
+        </div>}
+        {!question && <Capabilities />}
         {lastError && !busy && (
           <div className="start-err" role="alert" data-testid="gen-error"><Icon name="warn" size={14} /><div><b>{lastError.title}</b>
             {lastError.detail && <div>{lastError.detail}</div>}

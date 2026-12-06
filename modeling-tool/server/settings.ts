@@ -10,6 +10,8 @@ export interface Settings {
   tolerances?: { fit: number; loose: number; screw: number; nozzle: number } | null;
   slicerPath?: string | null;
   theme?: 'hell' | 'dunkel' | null;
+  /** Prompttexte ins Generierungsprotokoll schreiben (Standard: nein, nur Länge) */
+  logPrompts?: boolean;
 }
 
 const file = () => process.env.DRUCKTEIL_SETTINGS || join(homedir(), '.druckteil-konstrukteur', 'settings.json');
@@ -30,6 +32,7 @@ export function saveSettings(s: Settings): Settings {
     tolerances: t && [t.fit, t.loose, t.screw, t.nozzle].every((x) => typeof x === 'number' && x >= 0 && x < 10) ? t : null,
     slicerPath: s.slicerPath?.trim() || null,
     theme: s.theme === 'dunkel' || s.theme === 'hell' ? s.theme : null,
+    logPrompts: s.logPrompts === true,
   };
   mkdirSync(dirname(file()), { recursive: true });
   writeFileSync(file(), JSON.stringify(clean, null, 2));

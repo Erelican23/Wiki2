@@ -66,6 +66,19 @@ Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippe
   mit Antwort-Schaltflächen und Fehler mit aufklappbaren Details. „Zurück zu hier“ stellt einen Stand wieder her (selbst
   rückgängig machbar), „Vorher zeigen“ legt den früheren Stand orange über das Modell. Strg+Z/Y laufen über denselben Verlauf.
   Der Verlauf wird im Projekt gespeichert.
+- **Rückfragen:** Fehlt Claude ein wichtiges Maß, erscheint über der Eingabezeile ein Formular mit einem Feld je Frage
+  (Vorschläge zum Anklicken oder eigene Angabe), „Mit diesen Antworten erstellen“, „Claude soll Werte vorschlagen“ und
+  „Verwerfen“. Die Eingabezeile ändert währenddessen weiter das aktuelle Bauteil.
+- **Fortschritt:** Während einer Anfrage zeigt MorphSmith die Schritte mit Zeit („Claude entwirft“, „Antwort wird geprüft“,
+  „Korrektur angefordert (2/2): Grund“, „Geometrie wird berechnet“). In der Desktop-App zeigt die Taskleiste den Fortschritt
+  und blinkt, wenn die Antwort im Hintergrund fertig wird.
+- **Von Hand geänderte Maße** (Stecknadel-Symbol) bleiben bei KI-Änderungen erhalten, außer der Text nennt das Maß oder das
+  ganze Teil („alles 20 % größer“). Ändert Claude sie trotzdem, bietet der Verlauf „Meine Werte wiederherstellen“.
+- **Einstellungen → Claude:** Modellauswahl (Standard der CLI, Opus, Sonnet, Haiku, eigener Wert) mit „Verbindung testen“.
+  **Protokoll:** `generations.log` neben `settings.json`, eine Zeile je Anfrage (Zeit, Dauer, Versuche, Ergebnis, ohne Text,
+  außer es ist eingeschaltet).
+- **Prüfsatz:** `npm run bench` schickt 36 typische Prompts (`tests/bench/prompts.json`) an die echte CLI und schreibt einen
+  Bericht mit Erfolgsquote je Teilart nach `docs/benchmark/`. Vor jeder Änderung an Prompt oder Modell ausführen.
 - **Bibliothek:** Jedes Bauteil liegt automatisch in der Bibliothek (Ordner `bauteile` neben `settings.json`) und wird bei
   jeder Änderung gesichert; „Neues Bauteil“ verliert also nichts. Die Startansicht zeigt „Zuletzt bearbeitet“ mit
   Vorschaubildern. Gelöschte Bauteile landen 30 Tage im Papierkorb. Beim ersten Start werden alte Sicherungen

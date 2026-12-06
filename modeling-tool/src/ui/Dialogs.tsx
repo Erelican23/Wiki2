@@ -2,7 +2,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatGermanNumber, parseGermanNumber } from '../core/expr';
-import { getSettings, type AppSettings } from './api';
+import { genLog, getSettings, testConnection, type AppSettings, type ConnectionTest } from './api';
 import { Icon } from './icons';
 import { desktop, isDesktop } from './platform';
 import { TEMPLATES, useTemplateThumbs } from './PromptStrip';
@@ -176,8 +176,10 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           {isDesktop && <button type="button" className="btn" onClick={async () => { const p = await desktop!.pickFile({ filters: [{ name: 'Programm', extensions: ['exe', 'cmd', 'bat'] }] }); if (p) { touched.current = true; setS({ ...s, cliPath: p }); } }}>Durchsuchen</button>}
           <button type="button" className="btn" onClick={async () => { touched.current = true; await save({ cliPath: null }); void loadStatus(); }} disabled={busy}>Automatisch</button>
         </div>
-        <label className="lbl" htmlFor="set-model">Modell <span className="small">optional, z. B. „opus“ oder „sonnet“</span></label>
-        <input id="set-model" className="txt" value={s.model ?? ''} onChange={(e) => { touched.current = true; setS({ ...s, model: e.target.value }); }} />
+        <ModelSetting value={s.model ?? ''} onChange={(m) => { touched.current = true; setS({ ...s, model: m }); }} />
+
+        <h3>Protokoll</h3>
+        <GenLogSetting logPrompts={!!s.logPrompts} onChange={(v) => { touched.current = true; setS({ ...s, logPrompts: v }); }} />
 
         <h3>Toleranzen</h3>
         <label className="check-row"><input type="checkbox" checked={useTol} onChange={(e) => { touched.current = true; setUseTol(e.target.checked); }} />Claude nutzt diese Werte, wenn ich kein Spiel angebe</label>
@@ -204,6 +206,73 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
         <button type="button" className="btn primary" onClick={async () => { await save(); onClose(); }} disabled={busy || (useTol && !tolOk)}>Speichern</button>
       </div>
     </Shell>
+  );
+}
+
+const MODELS: [string, string][] = [['', 'Standard der CLI'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']];
+
+/** Modellauswahl mit „Verbindung testen“ (UX-049): ein ungültiger Name fällt hier auf, nicht erst beim Erzeugen */
+function ModelSetting({ value, onChange }: { value: string; onChange: (m: string) => void }) {
+  const preset = MODELS.some(([v]) => v === value);
+  const [custom, setCustom] = useState(!preset);
+  const [test, setTest] = useState<ConnectionTest | 'running' | null>(null);
+  const run = async () => { setTest('running'); setTest(await testConnection(value.trim() || null)); };
+  return (
+    <>
+      <label className="lbl" htmlFor="set-model-sel">Modell</label>
+      <div className="inrow">
+        <select id="set-model-sel" className="txt" value={custom ? '*' : value} data-testid="model-select"
+          onChange={(e) => { setTest(null); if (e.target.value === '*') { setCustom(true); } else { setCustom(false); onChange(e.target.value); } }}>
+          {MODELS.map(([v, l]) => <option key={l} value={v}>{l}</option>)}
+          <option value="*">Eigener Wert …</option>
+        </select>
+        {custom && <input id="set-model" className="txt mono" aria-label="Eigener Modellname" placeholder="z. B. claude-sonnet-5-5" value={value} onChange={(e) => { setTest(null); onChange(e.target.value); }} data-testid="model-custom" />}
+      </div>
+      <div className="set-test">
+        <button type="button" className="btn small" onClick={() => void run()} disabled={test === 'running'} data-testid="cli-test">{test === 'running' ? <><span className="spin" /> Teste …</> : 'Verbindung testen'}</button>
+        {test && test !== 'running' && (
+          <span className={`res ${test.ok ? 'ok' : 'bad'}`} role="status" data-testid="cli-test-result">
+            {test.ok
+              ? `Verbunden: ${test.model ?? 'Standardmodell'} antwortet in ${((test.ms ?? 0) / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} s · CLI ${test.version?.split(' ')[0] ?? '?'}${test.loggedIn === false ? ' · nicht angemeldet' : ''}`
+              : `${test.error ?? 'Fehlgeschlagen.'}${test.kind === 'model' ? ' Anderes Modell wählen.' : ''}`}
+          </span>
+        )}
+      </div>
+      <p className="hint">Der Test startet einen kurzen Aufruf mit dem gewählten Modell (wenige Sekunden). Gespeichert wird erst mit „Speichern“.</p>
+    </>
+  );
+}
+
+/** Generierungsprotokoll (UX-050): letzte Einträge und Ablageort */
+function GenLogSetting({ logPrompts, onChange }: { logPrompts: boolean; onChange: (v: boolean) => void }) {
+  const [log, setLog] = useState<Awaited<ReturnType<typeof genLog>> | 'closed'>('closed');
+  const STATUS: Record<string, string> = { ok: 'erstellt', rueckfrage: 'Rückfrage', fehler: 'Fehler', abgebrochen: 'abgebrochen' };
+  return (
+    <>
+      <p className="hint">Jede Anfrage an Claude wird mit Zeit, Dauer, Versuchen und Ergebnis lokal protokolliert, ohne den Text.</p>
+      <label className="check-row"><input type="checkbox" checked={logPrompts} onChange={(e) => onChange(e.target.checked)} />Auch den Text meiner Anfragen protokollieren</label>
+      <div className="set-test">
+        <button type="button" className="btn small" data-testid="genlog-open" onClick={async () => {
+          const l = await genLog();
+          if (l && isDesktop) { const err = await desktop!.openPath(l.path); if (!err) return; }
+          setLog(l);
+        }}>Protokoll öffnen</button>
+      </div>
+      {log !== 'closed' && (
+        log === null ? <p className="hint">Protokoll nicht lesbar.</p> : (
+          <div className="genlog" data-testid="genlog">
+            <div className="small mono">{log.path}</div>
+            {!log.lines.length ? <p className="hint">Noch keine Anfragen.</p> : (
+              <table><thead><tr><th>Zeit</th><th>Art</th><th>Ergebnis</th><th>Dauer</th><th>Versuche</th></tr></thead>
+                <tbody>{log.lines.slice(-12).reverse().map((l, i) => (
+                  <tr key={i}><td>{new Date(l.time).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}</td><td>{({ neu: 'Neu', aenderung: 'Änderung', antwort: 'Antwort' } as Record<string, string>)[l.mode] ?? l.mode}</td>
+                    <td>{STATUS[l.status] ?? l.status}{l.kind ? ` (${l.kind})` : ''}</td><td>{(l.durationMs / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1, minimumFractionDigits: 1 })} s</td><td>{l.attempts}</td></tr>
+                ))}</tbody></table>
+            )}
+          </div>
+        )
+      )}
+    </>
   );
 }
 

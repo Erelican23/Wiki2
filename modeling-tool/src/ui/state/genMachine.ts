@@ -4,8 +4,12 @@
  *
  *   idle ──send──▶ running ──model──▶ idle
  *    ▲               │  │ └──question──▶ question ──send──▶ running
- *    │               │  └──error/abort──▶ idle (bzw. zurück zu question, wenn eine Antwort scheiterte)
+ *    │               │  └──error/abort──▶ idle (bzw. zurück zu question, wenn eine Rückfrage offen war)
  *    └──dismiss──────┴──────────────────── question
+ *
+ * Eine offene Rückfrage blockiert nichts (UX-005): Während sie offen ist, darf eine Änderung am aktuellen
+ * Bauteil laufen; danach ist die Rückfrage wieder offen. Erst die Antwort (mode 'answer') oder ein neues
+ * Bauteil schließt sie.
  */
 import type { History, HistoryEntry } from '../../core/history';
 import type { Frage } from '../../core/model';
@@ -19,10 +23,16 @@ export interface GenCtx {
   /** Verlaufseintrag (Stand), auf dem die Änderung aufbaut; null bei neuem Bauteil */
   baseEntryId: string | null;
   mode: 'new' | 'change' | 'answer';
+  /** Antwort auf eine Rückfrage, die Claude bei einer Änderung gestellt hat (mode 'change') */
+  answering?: boolean;
   prompt: string;
   startedAt: number;
 }
-export interface Question { entryId: string; originalPrompt: string; questions: Frage[] }
+export interface Question {
+  entryId: string; originalPrompt: string; questions: Frage[];
+  /** Fragte Claude bei einem neuen Bauteil oder bei einer Änderung? (Standard: neu) */
+  base?: 'new' | 'change';
+}
 
 export type GenState =
   | { phase: 'idle' }
@@ -46,7 +56,8 @@ export function genReduce(s: GenState, e: GenEvent): GenState {
       if (s.phase === 'running') return s; // nie zwei Anfragen gleichzeitig
       return { phase: 'running', ctx: e.ctx, question: s.phase === 'question' ? s.question : null };
     case 'model':
-      return s.phase === 'running' ? idle : s;
+      if (s.phase !== 'running') return s;
+      return s.question && s.ctx.mode === 'change' && !s.ctx.answering ? { phase: 'question', question: s.question } : idle;
     case 'question':
       return s.phase === 'running' ? { phase: 'question', question: e.question } : s;
     case 'error':

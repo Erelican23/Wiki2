@@ -114,11 +114,13 @@ export interface GenerateRequest {
   model?: ModelDoc;
   values?: Record<string, number>;
   /** Verlauf einer laufenden Rückfrage: ursprünglicher Wunsch + Fragen */
-  clarification?: { originalPrompt: string; questions: Frage[] };
+  clarification?: { originalPrompt: string; questions: Frage[]; answers?: string[] };
   /** Nutzer erlaubt ausdrücklich Vorschlagswerte statt Rückfragen */
   allowSuggestions?: boolean;
   /** Parameter-IDs, deren Wert Claude nicht ändern darf */
   locked?: string[];
+  /** Von Hand geänderte Parameter: beibehalten, außer der Wunsch betrifft sie (UX-028) */
+  protected?: string[];
   /** Bild (data:-URL) als zusätzliche Eingabe */
   image?: string;
   /** Importierte Netze im Modell (nur Kenndaten, keine Dreiecke) */
@@ -143,12 +145,20 @@ export function buildPrompt(req: GenerateRequest, tol?: Tolerances | null): stri
         'Positionen von Anbauten/Bohrungen beziehen sich auf die Hüllbox; das Netz liegt nach Skalierung und Drehung wieder mittig auf z = 0. Du kannst die Form des Netzes selbst nicht parametrisch ändern; sag das in "hinweise", wenn es gewünscht ist.');
     }
     if (req.locked?.length) parts.push('', `GESPERRTE Parameter (ID und Wert unbedingt unverändert lassen): ${req.locked.join(', ')}`);
+    const prot = (req.protected ?? []).filter((id) => !req.locked?.includes(id));
+    if (prot.length) parts.push('', `Vom Nutzer von Hand eingestellte Werte (beibehalten, außer der Änderungswunsch betrifft genau dieses Maß oder das ganze Teil, z. B. „alles 20 % größer“): ${prot.join(', ')}`);
+    if (req.clarification) parts.push('', `Ursprünglicher Änderungswunsch: ${req.clarification.originalPrompt}`, '', 'Deine Rückfragen und die Antworten des Nutzers:', answerLines(req.clarification));
     parts.push('', `Änderungswunsch: ${req.prompt}`);
   } else if (req.clarification) {
     parts.push('Erstelle ein neues Modell.');
     parts.push('', `Ursprünglicher Wunsch: ${req.clarification.originalPrompt}`);
-    parts.push('', 'Deine Rückfragen:', req.clarification.questions.map((q) => `- ${typeof q === 'string' ? q : q.frage}`).join('\n'));
-    parts.push('', `Antwort des Nutzers: ${req.prompt}`);
+    if (req.clarification.answers) {
+      parts.push('', 'Deine Rückfragen und die Antworten des Nutzers:', answerLines(req.clarification));
+      parts.push('', `Antwort des Nutzers: ${req.prompt}`);
+    } else {
+      parts.push('', 'Deine Rückfragen:', req.clarification.questions.map((q) => `- ${typeof q === 'string' ? q : q.frage}`).join('\n'));
+      parts.push('', `Antwort des Nutzers: ${req.prompt}`);
+    }
   } else {
     parts.push('Erstelle ein neues Modell.', '', `Wunsch des Nutzers: ${req.prompt}`);
   }
@@ -156,6 +166,14 @@ export function buildPrompt(req: GenerateRequest, tol?: Tolerances | null): stri
   if (req.allowSuggestions) parts.push('', 'Der Nutzer wünscht ausdrücklich einen ersten Entwurf: stelle keine Rückfrage, sondern ergänze fehlende Maße als sichtbare Vorschlagswerte (source "vorschlag").');
   parts.push('', 'Antworte jetzt nur mit dem JSON-Objekt.');
   return parts.join('\n');
+}
+
+/** Je Frage eine Zeile mit der Antwort; leere Antworten soll Claude als Vorschlag ergänzen (UX-005) */
+export function answerLines(c: NonNullable<GenerateRequest['clarification']>): string {
+  return c.questions.map((q, i) => {
+    const a = c.answers?.[i]?.trim();
+    return `- ${typeof q === 'string' ? q : q.frage}\n  Antwort: ${a ? a : '(keine Angabe – schlage einen sinnvollen Wert vor, source "vorschlag")'}`;
+  }).join('\n');
 }
 
 export function buildRepairPrompt(original: string, previousOutput: string, errors: string[]): string {

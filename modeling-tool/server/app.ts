@@ -2,9 +2,10 @@ import express from 'express';
 import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { CliError, cliVersion, currentCli, cliLoggedIn, parseImage } from './claude';
+import { CliError, cliVersion, currentCli, cliLoggedIn, parseImage, testConnection } from './claude';
 import { desktopAppCli, detectCli } from './cli-detect';
-import { generate } from './generate';
+import { generate, type GenPhase } from './generate';
+import { appendGenLog, logFile, readGenLog, type GenLogLine } from './genlog';
 import { listLibrary, listTrash, readEntry, readThumb, restoreEntry, setMeta, trashEntry, writeEntry, writeThumb } from './library';
 import { loadSettings, saveSettings } from './settings';
 import { validateModelDoc } from '../src/core/model';
@@ -27,6 +28,15 @@ export function createApp(distDir?: string) {
     if (version && fresh) noteAuth(await cliLoggedIn());
     res.json({ cli: cli.path, source: cli.source, version, loggedIn: version ? auth!.value : null });
   });
+
+  // „Verbindung testen“ mit einem (noch nicht gespeicherten) Modellnamen (UX-049)
+  app.post('/api/cli-test', async (req, res) => {
+    const model = typeof req.body?.model === 'string' ? req.body.model : null;
+    const r = await testConnection(model);
+    if (r.version) noteAuth(r.loggedIn);
+    res.json(r);
+  });
+  app.get('/api/genlog', (_req, res) => res.json({ path: logFile(), lines: readGenLog() }));
 
   app.get('/api/settings', (_req, res) => {
     res.json({ settings: loadSettings(), detected: detectCli(null), desktopApp: desktopAppCli() });
@@ -75,19 +85,38 @@ export function createApp(distDir?: string) {
     // Bricht die Oberfläche die Anfrage ab (oder schließt sich), wird der CLI-Prozess beendet
     const ac = new AbortController();
     res.on('close', () => { if (!res.writableFinished) ac.abort(); });
+    // Mit „Accept: application/x-ndjson“ kommt der Fortschritt zeilenweise (UX-022); das Ende ist eine
+    // Zeile {type:"result"} oder {type:"error", status, …}. Ohne bleibt es eine einfache JSON-Antwort.
+    const stream = /application\/x-ndjson/.test(req.get('Accept') ?? '');
+    const line = (o: object) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+    if (stream) { res.status(200).type('application/x-ndjson'); res.setHeader('Cache-Control', 'no-cache'); res.flushHeaders(); }
+    const fail = (status: number, o: object) => {
+      if (ac.signal.aborted) return;
+      if (stream) { line({ type: 'error', status, ...o }); res.end(); } else if (!res.headersSent) res.status(status).json(o);
+    };
+    const mode: GenLogLine['mode'] = body.model ? 'aenderung' : body.clarification ? 'antwort' : 'neu';
+    const settings = loadSettings();
+    const logBase = { mode, promptLength: body.prompt.length, model: settings.model ?? null, image: !!body.image, ...(settings.logPrompts ? { prompt: body.prompt } : {}) };
+    let attempts = 0;
     console.log(`[generate] ${body.model ? 'Änderung' : 'Neu'}: ${body.prompt.slice(0, 120)}`);
     try {
-      const r = await generate(body, (s) => console.log(`[generate] ${s}`), ac.signal);
+      const r = await generate(body, (s) => console.log(`[generate] ${s}`), ac.signal, (p: GenPhase) => {
+        if (p.phase !== 'check') attempts = p.attempt;
+        if (stream) line({ type: 'phase', ...p, t: Date.now() - t });
+      });
       console.log(`[generate] fertig nach ${((Date.now() - t) / 1000).toFixed(1)} s, ${r.attempts} Versuch(e)`);
       noteAuth(true);
-      res.json(r);
+      appendGenLog({ time: new Date(t).toISOString(), ...logBase, status: r.response.status === 'rueckfrage' ? 'rueckfrage' : 'ok', durationMs: Date.now() - t, attempts: r.attempts });
+      if (stream) { line({ type: 'result', ...r }); res.end(); } else res.json(r);
     } catch (e) {
       const err = e as Error & { details?: string[] };
       console.log(`[generate] ${ac.signal.aborted ? 'abgebrochen' : `Fehler: ${err.message}`}`);
+      const kind = ac.signal.aborted ? 'aborted' : e instanceof CliError ? e.kind : 'invalid';
+      appendGenLog({ time: new Date(t).toISOString(), ...logBase, status: ac.signal.aborted ? 'abgebrochen' : 'fehler', kind, durationMs: Date.now() - t, attempts: Math.max(attempts, 1) });
       if (e instanceof CliError) {
         if (e.kind === 'auth') noteAuth(false);
-        if (!res.headersSent && !ac.signal.aborted) res.status(503).json({ error: err.message, kind: e.kind, details: e.raw ? [e.raw] : [], resetAt: e.resetAt, cli: currentCli().path });
-      } else if (!res.headersSent && !ac.signal.aborted) res.status(502).json({ error: err.message, details: err.details, kind: 'invalid' });
+        fail(503, { error: err.message, kind: e.kind, details: e.raw ? [e.raw] : [], resetAt: e.resetAt, cli: currentCli().path });
+      } else fail(502, { error: err.message, details: err.details, kind: 'invalid' });
     } finally { busy = false; }
   });
 

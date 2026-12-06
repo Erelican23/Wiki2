@@ -207,14 +207,15 @@ if (logDir) {
   await page.keyboard.press('Control+n');
   await prompt().fill('Ein kleines Gehäuse für eine Platine');
   await send();
-  await page.getByTestId('questions').waitFor();
-  check('Rückfrage wird angezeigt (Startansicht)', (await page.getByTestId('questions').innerText()).includes('Innenmaße'));
+  await page.getByTestId('qform').waitFor();
+  check('Rückfrage als Formular auf der Startansicht', (await page.getByTestId('qform').innerText()).includes('Innenmaße'));
   await page.screenshot({ path: join(out, '08-rueckfrage.png') });
   const before = cliCalls();
-  await page.getByRole('button', { name: '60 × 40 × 20 mm' }).click();
+  await page.getByTestId('qform').getByRole('button', { name: '60 × 40 × 20 mm' }).click();
+  await page.getByTestId('q-send').click();
   await page.getByTestId('progress').waitFor();
   await page.getByTestId('progress').waitFor({ state: 'detached', timeout: 60000 });
-  check('Antwort per Schaltfläche gesendet', cliCalls() === before + 1 && /Antwort des Nutzers: 60 × 40 × 20 mm/.test(readFileSync(join(logDir, readdirSync(logDir).sort().at(-1)), 'utf8')));
+  check('Antwort aus dem Formular je Frage an Claude (UX-005)', cliCalls() === before + 1 && /Antwort: 60 × 40 × 20 mm/.test(readFileSync(join(logDir, readdirSync(logDir).sort().at(-1)), 'utf8')));
 }
 
 // 9) Vorlagen-Galerie: sofort bearbeitbar, ohne Claude
@@ -569,6 +570,95 @@ if (logDir) {
   await page.keyboard.press('Escape');
   check('Wiederherstellen aus dem Papierkorb', (await libCount()) === before);
   await page.screenshot({ path: join(out, '16-bibliothek.png') });
+}
+
+// 17) Schritt 4: Rückfrage blockiert nicht, Fortschritt in Phasen, Hand-Werte, Fähigkeiten, Einstellungen
+if (logDir) {
+  const lastPrompt = () => JSON.parse(readFileSync(join(logDir, readdirSync(logDir).sort().at(-1)), 'utf8')).prompt;
+  const waitDone = async () => { await page.getByTestId('progress').waitFor({ state: 'detached', timeout: 30000 }); await page.waitForTimeout(400); };
+  await page.keyboard.press('Control+n');
+  await page.getByTestId('start').waitFor();
+  const caps = await page.getByTestId('caps').innerText().catch(() => '');
+  check('Startansicht nennt Fähigkeiten und mindestens zwei Grenzen (UX-029)', /Gut für/.test(caps) && /Nicht möglich:.*Gewinde.*,/.test(caps), caps.slice(0, 120));
+  // Neues Teil per Text, dann am Teil von Hand ändern
+  await prompt().fill('U-Halter für ein Netzteil');
+  await send();
+  await waitDone();
+  await field('wandstaerke').fill('4'); await field('wandstaerke').press('Enter');
+  await page.waitForTimeout(400);
+  check('Von Hand geändertes Maß trägt ein eigenes Symbol (nicht das Schloss)', (await page.locator('[data-field="wandstaerke"] [data-testid="manual"]').count()) === 1);
+  await prompt().fill('Bohrungen durch Langlöcher ersetzen');
+  await send();
+  if (await page.getByTestId('newpart-hint').isVisible().catch(() => false)) await page.getByTestId('newpart-no').click();
+  await waitDone();
+  check('Hand-Wert geht als „beibehalten“ an Claude und bleibt erhalten (UX-028)', /von Hand eingestellte Werte[^\n]*wandstaerke/i.test(lastPrompt()) && (await field('wandstaerke').inputValue()) === '4', (await field('wandstaerke').inputValue()));
+  await field('wandstaerke').fill('4,5'); await field('wandstaerke').press('Enter');
+  await page.waitForTimeout(400);
+  await prompt().fill('ZURUECKSETZEN Kanten auf Standard');
+  await send();
+  if (await page.getByTestId('newpart-hint').isVisible().catch(() => false)) await page.getByTestId('newpart-no').click();
+  await waitDone();
+  const ov = await page.getByTestId('overrode').last().innerText().catch(() => '');
+  check('Ändert Claude einen Hand-Wert, zeigt der Verlauf das mit „Meine Werte wiederherstellen“', /Wandstärke 4,5 → 3/.test(ov) && await page.getByTestId('restore-mine').isVisible().catch(() => false), ov.replace(/\n/g, ' ') || (await hist()).slice(-400));
+  await page.getByTestId('restore-mine').click();
+  await page.waitForTimeout(500);
+  check('„Meine Werte wiederherstellen“ setzt 4,5 mm zurück', (await field('wandstaerke').inputValue()) === '4,5', await field('wandstaerke').inputValue());
+  await prompt().fill('alles 20 % größer');
+  await send();
+  if (await page.getByTestId('newpart-hint').isVisible().catch(() => false)) await page.getByTestId('newpart-no').click();
+  await waitDone();
+  check('„alles 20 % größer“ schützt keine Werte', !/von Hand eingestellte Werte/i.test(lastPrompt()));
+
+  // Rückfrage über der Eingabezeile, Verlauf zu, verschiedene Breiten
+  if (await page.getByTestId('history').isVisible().catch(() => false)) await page.getByRole('button', { name: 'Verlauf ausblenden' }).click().catch(() => {});
+  await prompt().fill('Ein Gehäuse für eine Platine');
+  await page.getByTestId('send-new').click();
+  await page.getByTestId('qform').waitFor({ timeout: 20000 });
+  const vis = [];
+  for (const w of [1000, 1280, 1426]) {
+    await page.setViewportSize({ width: w, height: 800 }); await page.waitForTimeout(250);
+    const b = await page.getByTestId('qform').boundingBox();
+    vis.push(!!b && b.y >= 0 && b.y + 40 < 800 && b.x >= 0 && b.x + b.width <= w + 1);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  check('Rückfrage-Formular bei 1000, 1280 und 1426 px ohne Verlauf sichtbar', vis.every(Boolean), vis.join(','));
+  await page.screenshot({ path: join(out, '17-rueckfrage-formular.png') });
+  await prompt().fill('Spiel 0,8 mm');
+  await send();
+  if (await page.getByTestId('newpart-hint').isVisible().catch(() => false)) await page.getByTestId('newpart-no').click();
+  await waitDone();
+  check('Während der Rückfrage ändert die Eingabezeile das aktuelle Bauteil; Rückfrage bleibt offen', /Änderungswunsch: Spiel 0,8 mm/.test(lastPrompt()) && await page.getByTestId('qform').isVisible());
+  await page.getByTestId('q-suggest').click();
+  await waitDone();
+  check('„Claude soll Werte vorschlagen“ erstellt das Teil und schließt das Formular', (await page.getByTestId('qform').count()) === 0 && /Vorschlagswerte|ersten Entwurf/.test(lastPrompt()));
+
+  // Fortschritt in Phasen mit Korrekturrunde
+  await prompt().fill('WARTEN KAPUTT Abstandshalter');
+  await page.getByTestId('send-new').click();
+  await page.locator('[data-step="repair"]').waitFor({ timeout: 15000 }).catch(() => {});
+  const steps = await page.getByTestId('gen-steps').first().innerText().catch(() => '');
+  check('Fortschritt zeigt „Korrektur angefordert (2/2)“ mit Grund und Zeit je Schritt (UX-022)', /Claude entwirft\s*\d+ s/.test(steps) && /Antwort wird geprüft\s*\d+ s/.test(steps) && /Korrektur angefordert \(2\/2\): \S+/.test(steps), steps.replace(/\n/g, ' | '));
+  await page.screenshot({ path: join(out, '17-fortschritt.png') });
+  await waitDone();
+
+  // Einstellungen: Modell testen, Protokoll
+  await page.getByTestId('project-menu').click(); await page.getByTestId('menu-settings').click();
+  await page.getByTestId('settings-dialog').waitFor();
+  await page.getByTestId('model-select').selectOption('*');
+  await page.getByTestId('model-custom').fill('gpt-4');
+  await page.getByTestId('cli-test').click();
+  await page.getByTestId('cli-test-result').waitFor({ timeout: 15000 });
+  check('Ungültiger Modellname wird beim Testen gemeldet (UX-049)', /ungültig/.test(await page.getByTestId('cli-test-result').innerText()), await page.getByTestId('cli-test-result').innerText());
+  await page.getByTestId('model-select').selectOption('sonnet');
+  await page.getByTestId('cli-test').click();
+  await page.getByTestId('cli-test-result').waitFor({ timeout: 15000 });
+  check('Gültiges Modell: Verbunden mit Antwortzeit und Version', /Verbunden: sonnet antwortet in [\d,.]+ s · CLI 9\.9\.9/.test(await page.getByTestId('cli-test-result').innerText()), await page.getByTestId('cli-test-result').innerText());
+  await page.getByTestId('genlog-open').click();
+  await page.getByTestId('genlog').waitFor();
+  const rows = await page.getByTestId('genlog').locator('tbody tr').count();
+  check('Protokoll zeigt die letzten Anfragen mit Dauer und Versuchen (UX-050)', rows >= 3 && /2\s*$/m.test(await page.getByTestId('genlog').innerText()), `${rows} Zeilen`);
+  await page.screenshot({ path: join(out, '17-einstellungen.png') });
+  await page.getByRole('button', { name: 'Abbrechen' }).click();
 }
 
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));

@@ -69,6 +69,8 @@ export function HistoryPanel() {
   );
 }
 
+const fmtN = (n: number) => (Math.round(n * 10) / 10).toLocaleString('de-DE');
+
 function Entry({ h, i, activeQuestion }: { h: H.History; i: number; activeQuestion?: string }) {
   const e = h.entries[i];
   const [more, setMore] = useState(false);
@@ -91,7 +93,14 @@ function Entry({ h, i, activeQuestion }: { h: H.History; i: number; activeQuesti
         </div>
         <span className="e-time">{time(e.time)}</span>
       </div>
-      {e.kind === 'question' && e.questions && <QuestionCard questions={e.questions} hints={e.hints} active={activeQuestion === e.id && !e.answered} />}
+      {e.kind === 'question' && e.questions && <QuestionCard questions={e.questions} hints={e.hints} answers={e.answers} active={activeQuestion === e.id && !e.answered} />}
+      {!!e.overrode?.length && (
+        <div className="overrode" data-testid="overrode">
+          <Icon name="warn" size={13} />
+          <span>Claude hat von Hand gesetzte Werte geändert: {e.overrode.map((o) => `${o.label} ${fmtN(o.mine)} → ${fmtN(o.theirs)} ${o.unit}`.trimEnd()).join(' · ')}</span>
+          {current && <button type="button" className="btn small" onClick={() => void A.restoreMyValues(e.id)} data-testid="restore-mine">Meine Werte wiederherstellen</button>}
+        </div>
+      )}
       {e.kind !== 'question' && !!e.hints?.length && <ul className="e-hints">{e.hints.map((x, k) => <li key={k}>{x}</li>)}</ul>}
       {!!e.diff?.length && (
         <ul className="diff" data-testid="changes">
@@ -143,44 +152,33 @@ export function TechDetails({ details }: { details?: string[] }) {
   );
 }
 
-/** Rückfrage von Claude mit anklickbaren Antworten. Wird im Verlauf und auf der Startansicht gezeigt. */
-export function QuestionCard({ questions, hints, active }: { questions: Frage[]; hints?: string[]; active: boolean }) {
-  const busy = useApp((s) => !!s.busy);
-  const pick = (q: Frage, o: string) => {
-    if (questions.length === 1) { void A.send(o); return; }
-    const t = get().prompt;
-    set({ prompt: `${t}${t ? '; ' : ''}${frageText(q).replace(/\?\s*$/, '')}: ${o}` });
-    document.getElementById('prompt-input')?.focus();
-  };
+/** Rückfrage im Verlauf: Fragen und gegebene Antworten. Beantwortet wird im Formular über der Eingabezeile (UX-005). */
+export function QuestionCard({ questions, hints, answers, active }: { questions: Frage[]; hints?: string[]; answers?: string[]; active: boolean }) {
   return (
     <div className={`ask ${active ? '' : 'done'}`} data-testid="questions">
       {questions.map((q, k) => (
         <div key={k} className="q">
           <div>{frageText(q)}</div>
-          {active && frageOptionen(q).length > 0 && (
-            <div className="opts">{frageOptionen(q).map((o) => <button key={o} type="button" className="chip" disabled={busy} onClick={() => pick(q, o)}>{o}</button>)}</div>
-          )}
+          {answers && <div className="q-a">{answers[k]?.trim() ? `→ ${answers[k].trim()}` : '→ Vorschlag von Claude'}</div>}
+          {active && !answers && frageOptionen(q).length > 0 && <div className="small">Vorschläge: {frageOptionen(q).join(', ')}</div>}
         </div>
       ))}
       {!!hints?.length && <ul className="e-hints">{hints.map((x, k) => <li key={k}>{x}</li>)}</ul>}
-      {active && (
-        <div className="e-acts">
-          <button type="button" className="btn small" disabled={busy} onClick={() => void A.send(get().prompt, { allowSuggestions: true })}>Vorschlagswerte verwenden</button>
-          <button type="button" className="btn small ghost" disabled={busy} onClick={A.dismissQuestion}>Verwerfen</button>
-        </div>
-      )}
-      {active && <p className="ask-hint">Oder unten in eigenen Worten antworten.</p>}
+      {active && <p className="ask-hint">Antworten im Formular über der Eingabezeile.</p>}
     </div>
   );
 }
 
-/** Fortschritt einer laufenden Anfrage mit verstrichener Zeit */
+/** Fortschritt einer laufenden Anfrage: Schritte mit Zeit je Schritt (UX-022) */
 export function Busy({ compact = false }: { compact?: boolean }) {
   const busy = useApp((s) => s.busy);
+  const steps = useApp((s) => s.genSteps);
   const [, tick] = useState(0);
   useEffect(() => { const t = window.setInterval(() => tick((x) => x + 1), 1000); return () => window.clearInterval(t); }, []);
   if (!busy) return null;
-  const s = Math.max(0, Math.round((Date.now() - busy.startedAt) / 1000));
+  const now = Date.now();
+  const s = Math.max(0, Math.round((now - busy.startedAt) / 1000));
+  const sec = (a: number, b?: number) => `${Math.max(0, Math.round(((b ?? now) - a) / 1000))} s`;
   const Tag = compact ? 'div' : 'li';
   return (
     <Tag className="e busy" data-testid="progress" aria-live="polite">
@@ -189,10 +187,19 @@ export function Busy({ compact = false }: { compact?: boolean }) {
         <span className="spin" aria-hidden="true" />
         <div className="e-main">
           <div className="e-title">{busy.isChange ? 'Claude ändert das Modell' : 'Claude erstellt das Modell'}</div>
-          <div className="e-detail">{s} s{s < 90 ? ', meist 20 bis 90 s' : ', dauert länger als üblich'}</div>
+          <div className="e-detail">{s} s gesamt{s < 90 ? ', meist 20 bis 90 s' : ', dauert länger als üblich'}</div>
         </div>
         <button type="button" className="btn small ghost" onClick={A.cancelGeneration}><Icon name="stop" size={12} />Abbrechen</button>
       </div>
+      {steps.length > 0 && (
+        <ol className="steps" data-testid="gen-steps">
+          {steps.map((x) => (
+            <li key={x.key} className={x.endedAt ? 'done' : 'now'} data-step={x.key}>
+              <Icon name={x.endedAt ? 'check' : 'clock'} size={12} /><span className="st-l">{x.label}</span><span className="st-t">{sec(x.startedAt, x.endedAt)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
     </Tag>
   );
 }

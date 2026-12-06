@@ -161,6 +161,46 @@ describe('Backend mit Test-Double der CLI', () => {
     expect(long.data.kind).toBe('too_long');
   });
 
+  it('Fortschritt als NDJSON: Entwurf, Prüfung, Korrektur 2/2 mit Grund (UX-022)', async () => {
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' }, body: JSON.stringify({ prompt: 'KAPUTT Abstandshalter' }) });
+    expect(r.headers.get('content-type')).toMatch(/ndjson/);
+    const lines = (await r.text()).trim().split('\n').map((l) => JSON.parse(l));
+    expect(lines.map((l) => l.phase ?? l.type)).toEqual(['draft', 'check', 'repair', 'check', 'result']);
+    expect(lines[2]).toMatchObject({ attempt: 2 });
+    expect(lines[2].reason).toBeTruthy();
+    expect(lines.at(-1).attempts).toBe(2);
+    const e = await fetch(`http://127.0.0.1:${PORT}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' }, body: JSON.stringify({ prompt: 'NUTZUNGSLIMIT' }) });
+    const last = JSON.parse((await e.text()).trim().split('\n').at(-1)!);
+    expect(last).toMatchObject({ type: 'error', status: 503, kind: 'limit' });
+  });
+
+  it('Verbindung testen meldet einen ungültigen Modellnamen sofort (UX-049)', async () => {
+    const t = (model: string | null) => fetch(`http://127.0.0.1:${PORT}/api/cli-test`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) }).then((x) => x.json());
+    const ok = await t('sonnet');
+    expect(ok).toMatchObject({ ok: true, model: 'sonnet', loggedIn: true });
+    expect(ok.version).toMatch(/9\.9\.9/);
+    const bad = await t('gpt-4');
+    expect(bad).toMatchObject({ ok: false, kind: 'model' });
+    expect(bad.error).toMatch(/Modell/);
+  });
+
+  it('Generierungsprotokoll: eine Zeile je Anfrage mit Dauer und Versuchen, ohne Text (UX-050)', async () => {
+    const before = (await fetch(`http://127.0.0.1:${PORT}/api/genlog`).then((x) => x.json())).lines.length;
+    for (let i = 0; i < 3; i++) await post({ prompt: 'Abstandshalter GEHEIMTEXT' });
+    const log = await fetch(`http://127.0.0.1:${PORT}/api/genlog`).then((x) => x.json());
+    expect(log.lines.length).toBe(before + 3);
+    for (const l of log.lines.slice(-3)) { expect(l).toMatchObject({ status: 'ok', attempts: 1, mode: 'neu' }); expect(l.durationMs).toBeGreaterThanOrEqual(0); }
+    expect(JSON.stringify(log.lines)).not.toMatch(/GEHEIMTEXT/);
+    expect(log.path).toMatch(/generations\.log$/);
+  });
+
+  it('Antworten aus dem Rückfrage-Formular gehen je Frage an Claude (UX-005)', async () => {
+    await post({ prompt: 'Antworten', clarification: { originalPrompt: 'Gehäuse', questions: [{ frage: 'Innenmaße?' }, { frage: 'Wandstärke?' }], answers: ['60 × 40 × 20 mm', ''] } });
+    const p = calls().at(-1)!.prompt;
+    expect(p).toMatch(/Innenmaße\?\n  Antwort: 60 × 40 × 20 mm/);
+    expect(p).toMatch(/Wandstärke\?\n  Antwort: \(keine Angabe/);
+  });
+
   it('Bibliothek nimmt auch große Bauteile an und liefert sie unverändert zurück (UX-002, UX-011)', async () => {
     const big = new Uint8Array(25 * 1024 * 1024).map((_, i) => i % 251);
     const r = await fetch(`http://127.0.0.1:${PORT}/api/library/doc-gross`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', 'X-Title': encodeURIComponent('Großes Teil') }, body: big });

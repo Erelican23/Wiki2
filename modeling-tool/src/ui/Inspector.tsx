@@ -181,7 +181,8 @@ function ParamRow({ param, value, scope, error, locked, flash }: { param: Param;
       <div className="row">
         <label htmlFor={id} className={sugg ? 'sugg' : ''}>
           {sugg ? <Tip label="Von Claude vorgeschlagen. Ändern oder oben übernehmen." side="left"><span className="name">{param.label}</span></Tip> : <span className="name" title={param.label.length > 22 ? param.label : undefined}>{param.label}</span>}
-          {changed && <span className="mod" aria-label="geändert" />}
+          {changed && !locked && <Tip label="Von Hand geändert: Claude behält diesen Wert bei Änderungen bei, außer du nennst das Maß oder änderst das ganze Teil." side="left"><span className="mod" role="img" aria-label="von Hand geändert, geschützt" data-testid="manual"><Icon name="pin" size={11} /></span></Tip>}
+          {changed && locked && <span className="mod dot" aria-label="geändert" />}
         </label>
         {changed && <IconButton icon="reset" size={13} className="reset" label={`Zurück auf ${fmt(param.value, 3)} ${param.unit}`} onClick={() => A.resetParam(param.id)} side="left" />}
         <IconButton icon={locked ? 'lock' : 'unlock'} size={13} className={`lock ${locked ? 'on' : ''}`} pressed={locked}

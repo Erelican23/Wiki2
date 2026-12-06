@@ -20,7 +20,7 @@ const isWin = process.platform === 'win32';
 // Leeres Arbeitsverzeichnis, damit die CLI keine Projektdateien oder CLAUDE.md einliest
 const workDir = mkdtempSync(join(tmpdir(), 'morphsmith-cli-'));
 
-export type CliErrorKind = 'missing' | 'auth' | 'timeout' | 'failed' | 'limit' | 'aborted';
+export type CliErrorKind = 'missing' | 'auth' | 'timeout' | 'failed' | 'limit' | 'aborted' | 'model';
 export class CliError extends Error {
   /** raw: Rohausgabe der CLI (nur für „Technische Details“); resetAt: Freigabezeit bei Nutzungslimit (ms) */
   constructor(message: string, public kind: CliErrorKind, public raw?: string, public resetAt?: number) { super(message); }
@@ -97,17 +97,18 @@ type CliResult = { result?: string; is_error?: boolean; duration_ms?: number; to
  * Ruft die CLI auf und liefert den Antworttext des Modells.
  * Mit Bild läuft die Eingabe als stream-json (eine Nutzernachricht mit Bild- und Textblock).
  */
-export async function askClaude(prompt: string, image?: string, signal?: AbortSignal): Promise<{ text: string; durationMs?: number; costUsd?: number }> {
+export async function askClaude(prompt: string, image?: string, signal?: AbortSignal, opts: { model?: string | null; timeout?: number } = {}): Promise<{ text: string; durationMs?: number; costUsd?: number }> {
   const img = image ? parseImage(image) : null;
   if (image && !img) throw new CliError('Das Bild hat kein unterstütztes Format (PNG, JPEG, WebP, GIF).', 'failed');
   const base = img ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : ['-p', '--output-format', 'json'];
   const stdin = img
     ? JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', ...img } }, { type: 'text', text: prompt }] } }) + '\n'
     : prompt;
-  const MODEL = currentModel();
+  const MODEL = opts.model === undefined ? currentModel() : opts.model || undefined;
+  const T = opts.timeout ?? TIMEOUT;
   const extra = ['--tools', '', '--no-session-persistence', ...(MODEL ? ['--model', MODEL] : [])];
-  let r = await run([...base, ...extra], stdin, TIMEOUT, signal);
-  if (r.code !== 0 && /unknown option|unbekannte option/i.test(r.stderr)) r = await run([...base, ...(MODEL ? ['--model', MODEL] : [])], stdin, TIMEOUT, signal); // ältere CLI-Versionen
+  let r = await run([...base, ...extra], stdin, T, signal);
+  if (r.code !== 0 && /unknown option|unbekannte option/i.test(r.stderr)) r = await run([...base, ...(MODEL ? ['--model', MODEL] : [])], stdin, T, signal); // ältere CLI-Versionen
   let out: CliResult | undefined;
   if (img) {
     // stream-json: eine JSON-Zeile pro Ereignis, das Ergebnis steht in der Zeile mit type "result"
@@ -125,6 +126,8 @@ export async function askClaude(prompt: string, image?: string, signal?: AbortSi
       const t = /\|(\d{10})\b/.exec(msg);
       throw new CliError('Das Nutzungslimit von Claude ist erreicht.', 'limit', raw, t ? Number(t[1]) * 1000 : undefined);
     }
+    // Ungültiger oder nicht freigeschalteter Modellname (UX-049), vor „auth“ prüfen: der Text nennt „access“
+    if (/selected model|not_found_error|model[^.]{0,40}(not exist|not found|invalid|unknown)|invalid model|unknown model/i.test(msg)) throw new CliError('Das eingestellte Modell ist ungültig oder nicht verfügbar.', 'model', raw);
     if (/auth|log ?in|sign(ed)? in|api key|anmeld/i.test(msg)) throw new CliError('Claude Code ist nicht angemeldet.', 'auth', raw);
     throw new CliError('Claude Code meldet einen Fehler.', 'failed', raw);
   }
@@ -139,4 +142,22 @@ export function extractJson(text: string): unknown {
   if (start < 0 || end <= start) throw new Error('Die Antwort enthält kein JSON-Objekt.');
   try { return JSON.parse(body.slice(start, end + 1)); }
   catch (e) { throw new Error(`Die Antwort ist kein gültiges JSON: ${(e as Error).message}`); }
+}
+
+export interface ConnectionTest { ok: boolean; version: string | null; loggedIn: boolean | null; ms: number | null; model: string | null; error?: string; kind?: CliErrorKind; raw?: string }
+
+/** „Verbindung testen“ (UX-049): Version, Anmeldung und ein kurzer echter Aufruf mit dem gewählten Modell. */
+export async function testConnection(model?: string | null): Promise<ConnectionTest> {
+  const m = model === undefined ? currentModel() ?? null : model?.trim() || null;
+  const version = await cliVersion();
+  if (!version) return { ok: false, version: null, loggedIn: null, ms: null, model: m, error: 'Claude-Code-CLI wurde nicht gefunden.', kind: 'missing' };
+  const loggedIn = await cliLoggedIn();
+  const t = Date.now();
+  try {
+    const r = await askClaude('Antworte nur mit dem Wort OK.', undefined, undefined, { model: m, timeout: 90_000 });
+    return { ok: true, version, loggedIn: loggedIn ?? true, ms: Date.now() - t, model: m, raw: r.text.slice(0, 200) };
+  } catch (e) {
+    const err = e as CliError;
+    return { ok: false, version, loggedIn: err.kind === 'auth' ? false : loggedIn, ms: Date.now() - t, model: m, error: err.message, kind: err.kind, raw: err.raw };
+  }
 }

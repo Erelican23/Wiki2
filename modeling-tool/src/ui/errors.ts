@@ -14,6 +14,7 @@ export function errorText(kind: ErrorKind, opts: { message?: string; resetAt?: n
   switch (kind) {
     case 'missing': return { title: 'Claude-CLI nicht gefunden', fix: 'MorphSmith braucht die Claude-Code-CLI; sie kommt mit der Claude-Desktop-App. In den Einstellungen steht, wo gesucht wird, und dort lässt sich ein eigener Pfad eintragen.', actions: ['settings', 'retry'] };
     case 'auth': return { title: 'Claude ist nicht angemeldet', fix: `Claude-Desktop-App öffnen und anmelden, dann „Erneut versuchen“.${opts.cli ? ` Verwendete CLI: ${opts.cli}` : ''}`, actions: ['retry', 'settings'] };
+    case 'model': return { title: 'Das eingestellte Claude-Modell ist ungültig', fix: 'In den Einstellungen ein anderes Modell wählen („Standard der CLI“ geht immer) und mit „Verbindung testen“ prüfen.', actions: ['settings', 'retry'] };
     case 'limit': return { title: 'Nutzungslimit von Claude erreicht', fix: `${opts.resetAt ? `Wieder verfügbar ab ${day(opts.resetAt)}${clock(opts.resetAt)} Uhr.` : 'Später erneut versuchen.'} Maße ändern, Einfügen und Export funktionieren weiter.`, actions: ['retry'] };
     case 'too_long': return { title: 'Der Text ist zu lang', fix: 'Höchstens 4000 Zeichen. Bitte kürzen oder in mehrere Änderungen aufteilen.', actions: ['edit'] };
     case 'timeout': return { title: 'Claude hat zu lange gebraucht', fix: 'Nach 5 Minuten ohne Antwort abgebrochen. Erneut versuchen oder die Beschreibung vereinfachen.', actions: ['retry', 'edit'] };

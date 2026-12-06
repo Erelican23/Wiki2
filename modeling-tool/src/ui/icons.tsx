@@ -25,6 +25,7 @@ const P: Record<string, string> = {
   spark: 'M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6',
   x: 'M6 6l12 12M18 6 6 18',
   lock: 'M6 11h12v10H6z|M8 11V7a4 4 0 0 1 8 0v4',
+  pin: 'M12 16v6|M9 3h6l-1 6 3 3v2H7v-2l3-3z',
   unlock: 'M6 11h12v10H6z|M8 11V7a4 4 0 0 1 7.5-2',
   plus: 'M12 5v14M5 12h14',
   layers: 'm12 2 10 5-10 5L2 7z|m2 17 10 5 10-5|m2 12 10 5 10-5',

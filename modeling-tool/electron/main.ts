@@ -30,6 +30,15 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', (_e, argv) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } sendFile(fileArg(argv)); });
+  // Taskleiste (UX-037): unbestimmter Fortschritt während der Generierung, Blinken bei Ende im Hintergrund
+  ipcMain.on('gen-progress', (_e, state: 'running' | 'done' | 'idle') => {
+    if (!win || win.isDestroyed()) return;
+    win.setProgressBar(state === 'running' ? 2 : -1, state === 'running' ? { mode: 'indeterminate' } : undefined);
+    if (state === 'done' && !win.isFocused()) {
+      win.flashFrame(true);
+      win.once('focus', () => win?.flashFrame(false));
+    }
+  });
   ipcMain.on('renderer-ready', () => { rendererReady = true; const p = pendingFile; pendingFile = null; sendFile(p); });
   app.whenReady().then(async () => {
     let port: number;

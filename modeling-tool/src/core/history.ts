@@ -32,6 +32,10 @@ export interface HistoryEntry {
   /** Rückfrage von Claude */
   questions?: Frage[];
   answered?: boolean;
+  /** Antworten aus dem Rückfrage-Formular, je Frage */
+  answers?: string[];
+  /** Von Hand gesetzte Werte, die Claude trotzdem geändert hat (UX-028) */
+  overrode?: { id: string; label: string; unit: string; mine: number; theirs: number }[];
   /** Hinweis oder Fehler */
   level?: 'info' | 'error';
   details?: string[];

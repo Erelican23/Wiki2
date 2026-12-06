@@ -20,6 +20,7 @@ export interface Shown { model: ModelDoc; values: Record<string, number>; result
 export type Tool = 'orbit' | 'insert' | 'measure' | 'cut';
 export type Assets = Record<string, ImportedMesh>;
 export interface Notice { id: number; text: string; level: 'info' | 'error' | 'ok'; details?: string[]; action?: { label: string; run: () => void } }
+export interface GenStep { key: string; label: string; startedAt: number; endedAt?: number }
 export type Dialog = null | 'settings' | 'templates' | 'shortcuts' | 'trash' | 'quit';
 
 
@@ -61,7 +62,12 @@ export interface AppState {
   gen: GenState;
   busy: { startedAt: number; prompt: string; isChange: boolean } | null;
   offer: Offer | null;
-  question: { entryId: string; originalPrompt: string; questions: Frage[] } | null;
+  /** Offene Rückfrage (auch während nebenher eine Änderung läuft) */
+  question: { entryId: string; originalPrompt: string; questions: Frage[]; base?: 'new' | 'change' } | null;
+  /** Antworten im Rückfrage-Formular, je Frage ein Feld (UX-005) */
+  qAnswers: string[];
+  /** Phasen der laufenden Anfrage mit Zeit je Schritt (UX-022) */
+  genSteps: GenStep[];
   image: { name: string; dataUrl: string } | null;
   newPartHint: string | null;
   /** Kettenschloss: Maße eines importierten Teils proportional ändern */
@@ -99,7 +105,7 @@ export const initialState = (): AppState => ({
   docId: newDocId(), gen: { phase: 'idle' }, offer: null,
   history: emptyHistory(), assets: {}, draft: null, unreadable: [], paramErrors: [], shown: null,
   title: 'Neues Bauteil', projectPath: null, fileSnapshot: null, saveState: 'leer', savedAt: null, library: null, trash: null, restoring: false, autosaveError: null, online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
-  busy: null, question: null, image: null, newPartHint: null, prompt: '', ratioLock: true,
+  busy: null, question: null, qAnswers: [], genSteps: [], image: null, newPartHint: null, prompt: '', ratioLock: true,
   tool: 'orbit', insert: { item: 'durchgang', standard: 'M3', diameter: null }, clip: { axis: 'x', pos: 0.5, flip: false }, measurement: null, compare: null,
   display: { dims: true, edges: true, grid: true }, view: 'iso', fitKey: 0, checks: null, highlight: [], focusGroup: null, computing: false, importing: null,
   historyOpen: readPref('dk.historyOpen', typeof window !== 'undefined' ? window.innerWidth >= 1440 : true), inspectorOpen: true,

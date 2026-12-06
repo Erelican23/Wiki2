@@ -76,21 +76,63 @@ describe('Generierung', () => {
     await A.send('Gehäuse', { mode: 'new' });
     expect(S.get().gen.phase).toBe('question');
     expect(S.get().question?.questions[0]).toMatchObject({ frage: 'Wie hoch?' });
-    api.generate = async (body) => { expect((body as { clarification?: unknown }).clarification).toBeTruthy(); return { response: { status: 'modell', modell: abstandshalter() }, attempts: 1, durationMs: 1 }; };
-    await A.send('10 mm');
+    let sent: { clarification?: { answers?: string[] } } = {};
+    api.generate = async (body) => { sent = body as typeof sent; return { response: { status: 'modell', modell: abstandshalter() }, attempts: 1, durationMs: 1 }; };
+    A.setAnswer(0, '10 mm');
+    await A.send('', { answer: true });
+    expect(sent.clarification?.answers).toEqual(['10 mm']);
     expect(S.get().gen.phase).toBe('idle');
+    expect(S.get().qAnswers).toEqual([]);
     expect(S.get().shown?.model.name).toBe(abstandshalter().name);
   });
-  it('Abbruch: Text zurück in die Eingabe, Rückfrage bleibt offen', async () => {
+  it('Offene Rückfrage blockiert nicht: Eingabezeile ändert das aktuelle Bauteil (UX-005)', async () => {
+    await A.loadTemplate(tpl('winkel'));
+    api.generate = async () => ({ response: { status: 'rueckfrage', fragen: [{ frage: 'Wie breit?' }, { frage: 'Wie tief?' }] }, attempts: 1, durationMs: 1 });
+    await A.send('Bohrung ergänzen', { mode: 'change' });
+    expect(S.get().question?.base).toBe('change');
+    A.setAnswer(1, '30 mm');
+    let body: { prompt?: string; clarification?: unknown; model?: unknown } = {};
+    api.generate = async (b) => { body = b as typeof body; return { response: { status: 'modell', modell: S.get().shown!.model }, attempts: 1, durationMs: 1 }; };
+    await A.send('Stärke 4 mm', { mode: 'change' });
+    expect(body.prompt).toBe('Stärke 4 mm');
+    expect(body.clarification).toBeUndefined();
+    expect(S.get().gen.phase).toBe('question');
+    expect(S.get().qAnswers).toEqual(['', '30 mm']);
+    await A.send('', { answer: true });
+    expect((body.clarification as { answers: string[] }).answers).toEqual(['', '30 mm']);
+    expect(body.model).toBeTruthy();
+    expect(S.get().gen.phase).toBe('idle');
+  });
+  it('Von Hand geänderte Werte: geschützt, Überschreiben wird gemeldet, „Meine Werte wiederherstellen“ (UX-028)', async () => {
+    await A.loadTemplate(tpl('winkel'));
+    const p0 = S.get().shown!.model.parameters[0];
+    A.editParam(p0.id, p0.value + 7);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(A.currentValues()[p0.id]).toBe(p0.value + 7);
+    let body: { protected?: string[] } = {};
+    const model = S.get().shown!.model;
+    api.generate = async (b) => { body = b as typeof body; return { response: { status: 'modell', modell: model }, attempts: 1, durationMs: 1 }; };
+    await A.send('Bohrungen als Langloch', { mode: 'change' });
+    expect(body.protected).toEqual([p0.id]);
+    const e = S.get().history.entries[S.get().history.cursor];
+    expect(e.overrode?.[0]).toMatchObject({ id: p0.id, mine: p0.value + 7, theirs: p0.value });
+    await A.restoreMyValues(e.id);
+    expect(A.currentValues()[p0.id]).toBe(p0.value + 7);
+    // Ganzes Teil: nichts geschützt
+    await A.send('alles 20 % größer', { mode: 'change' });
+    expect(body.protected).toEqual([]);
+  });
+  it('Abbruch: Antworten bleiben im Formular, Rückfrage bleibt offen', async () => {
     api.generate = async () => ({ response: { status: 'rueckfrage', fragen: [{ frage: 'Wie hoch?' }] }, attempts: 1, durationMs: 1 });
     await A.send('Gehäuse', { mode: 'new' });
     api.generate = (_b, signal) => new Promise((_res, rej) => signal!.addEventListener('abort', async () => { const { ApiError } = await import('../src/ui/api'); rej(new ApiError('Abgebrochen.', [], 'aborted')); }));
-    const p = A.send('20 mm');
+    A.setAnswer(0, '20 mm');
+    const p = A.send('', { answer: true });
     await tick();
     expect(S.get().busy).not.toBeNull();
     A.cancelGeneration();
     await p;
-    expect(S.get().prompt).toBe('20 mm');
+    expect(S.get().qAnswers).toEqual(['20 mm']);
     expect(S.get().gen.phase).toBe('question');
   });
   it('Fehler: Eintrag mit Art und Lösung, Text bleibt erhalten (UX-010, UX-063)', async () => {

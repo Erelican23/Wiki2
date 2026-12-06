@@ -25,10 +25,19 @@ process.stdin.on('end', () => {
     const n = readdirSync(process.env.FAKE_CLAUDE_LOG).length;
     writeFileSync(join(process.env.FAKE_CLAUDE_LOG, `${String(n).padStart(3, '0')}.txt`), JSON.stringify({ args: process.argv.slice(2), prompt: input, hasImage, pid: process.pid }));
   }
+  // Modellname wie die echte CLI prüfen (UX-049)
+  const mi = process.argv.indexOf('--model');
+  const model = mi > 0 ? process.argv[mi + 1] : null;
+  if (model && !/^(opus|sonnet|haiku|claude-[a-z0-9.-]+)$/.test(model)) {
+    process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: `There's an issue with the selected model (${model}). It may not exist or you may not have access to it. Run /model to pick a different model.` }));
+    return;
+  }
+  if (/^Antworte nur mit dem Wort OK\.$/.test(input.trim())) { process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'OK' })); return; }
   const task = input.slice(input.lastIndexOf('## Aufgabe'));
   const fx = (f) => JSON.parse(readFileSync(join(here, 'fixtures', `${f}.json`), 'utf8'));
   let resp;
   if (/KAPUTT/.test(task) && !/## Korrektur/.test(task)) resp = { status: 'modell', modell: { format: 'druckteil-modell', version: 1, name: 'x', parameters: [], geometry: { type: 'sphere' } } };
+  else if (/ZURUECKSETZEN/.test(task)) resp = fx('u-halter'); // Standardwerte, ignoriert mitgeschickte Werte
   else if (/Importierte Netze/.test(task)) {
     // nimmt das mitgeschickte Modell und bohrt oben mittig ein M4-Loch
     const cur = JSON.parse(/Aktuelle Modellbeschreibung[^\n]*\n(.*)\n/.exec(task)[1]);
