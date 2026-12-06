@@ -18,7 +18,7 @@ export interface Shown { model: ModelDoc; values: Record<string, number>; result
 export type Tool = 'orbit' | 'insert' | 'measure' | 'cut';
 export type Assets = Record<string, ImportedMesh>;
 export interface Notice { id: number; text: string; level: 'info' | 'error' | 'ok'; details?: string[]; action?: { label: string; run: () => void } }
-export type Dialog = null | 'settings' | 'templates' | 'shortcuts';
+export type Dialog = null | 'settings' | 'templates' | 'shortcuts' | 'closed' | 'quit';
 
 /** Gesichertes Projekt, falls „Neu“ versehentlich gedrückt wurde (Strg+Z holt es zurück) */
 export interface PrevProject { history: History; assets: Assets; title: string; projectPath: string | null; saveState: AppState['saveState'] }
@@ -36,6 +36,10 @@ export interface AppState {
   projectPath: string | null;
   saveState: 'leer' | 'gesichert' | 'ungesichert';
   previous: PrevProject | null;
+  /** Ursache, falls die automatische Sicherung zuletzt fehlgeschlagen ist */
+  autosaveError: string | null;
+  /** Internetverbindung laut Browser */
+  online: boolean;
 
   busy: { startedAt: number; prompt: string; isChange: boolean } | null;
   question: { entryId: string; originalPrompt: string; questions: Frage[] } | null;
@@ -75,7 +79,7 @@ const readPref = (k: string, d: boolean) => { try { const v = localStorage.getIt
 
 export const initialState = (): AppState => ({
   history: emptyHistory(), assets: {}, draft: null, unreadable: [], paramErrors: [], shown: null,
-  title: 'Neues Bauteil', projectPath: null, saveState: 'leer', previous: null,
+  title: 'Neues Bauteil', projectPath: null, saveState: 'leer', previous: null, autosaveError: null, online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
   busy: null, question: null, image: null, newPartHint: null, prompt: '', ratioLock: true,
   tool: 'orbit', insert: { item: 'durchgang', standard: 'M3', diameter: null }, clip: { axis: 'x', pos: 0.5, flip: false }, measurement: null, compare: null,
   display: { dims: true, edges: true, grid: true }, view: 'iso', fitKey: 0, checks: null, highlight: [], focusGroup: null, computing: false, importing: null,

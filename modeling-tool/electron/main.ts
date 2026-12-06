@@ -2,7 +2,7 @@
  * Desktop-Hülle: startet das Backend im Hauptprozess auf einem freien Port (nur 127.0.0.1)
  * und zeigt die gebaute Oberfläche in einem eigenen Fenster.
  */
-import { app, BrowserWindow, dialog, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { join } from 'node:path';
 import { migrateLegacyData } from './migrate';
 
@@ -44,6 +44,22 @@ if (!app.requestSingleInstanceLock()) {
       webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(__dirname, 'preload.cjs') },
     });
     win.removeMenu();
+    // Schließen: erst die Oberfläche sichern lassen; antwortet sie nicht binnen 4 s, trotzdem schließen
+    let closing = false;
+    let closeTimer: NodeJS.Timeout | undefined;
+    win.on('close', (e) => {
+      if (closing) return;
+      e.preventDefault();
+      win?.webContents.send('close-request');
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => { closing = true; win?.close(); }, 4000);
+    });
+    ipcMain.on('close-reply', (_e, r: 'ok' | 'wait') => {
+      clearTimeout(closeTimer);
+      if (r === 'ok') { closing = true; win?.close(); }
+    });
+    // Absturz der Oberfläche: neu laden (die automatische Sicherung stellt das Bauteil wieder her)
+    win.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') setTimeout(() => win?.webContents.reload(), 300); });
     win.once('ready-to-show', () => win?.show());
     // Externe Links im Standardbrowser öffnen, nie im App-Fenster
     win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });

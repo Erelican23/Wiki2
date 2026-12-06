@@ -20,6 +20,8 @@ const numOr = (v: Param['min'], scope: Record<string, number>, fallback: number)
 };
 
 export function Inspector() {
+  // Nur im Entwicklungsmodus: künstlicher Renderfehler für den Test der Fehlerseite
+  if (import.meta.env.DEV && (window as unknown as { __msCrash?: boolean }).__msCrash) throw new Error('Test-Absturz');
   const history = useApp((s) => s.history);
   const draft = useApp((s) => s.draft);
   const shown = useApp((s) => s.shown);

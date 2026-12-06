@@ -15,9 +15,10 @@ import { makeProject, parseProject } from '../../core/project';
 import { trianglesToStl } from '../../core/stl';
 import { trianglesTo3mf } from '../../core/threemf';
 import { mergeObjects, parse3mf, type ThreeMfObject } from '../../core/threemfImport';
-import { ApiError, backendStatus, generateModel, getSettings, loadAutosave, putSettings, storeAutosave, type AppSettings } from '../api';
+import { ApiError, backendStatus, beaconAutosave, closePart, generateModel, getSettings, loadAutosave, ping, putSettings, readClosed, storeAutosave, type AppSettings, type ErrorKind } from '../api';
+import { errorText } from '../errors';
 import { compute as computeGeo, readStep, usesMesh, type Computed } from '../geomClient';
-import { baseName, desktop, fileName, isDesktop, openProjectDialog, saveAs } from '../platform';
+import { baseName, desktop, fileName, isDesktop, openProjectDialog, saveAs, SaveError } from '../platform';
 import type { ViewName } from '../Viewer';
 import { get, set, type Assets, type Notice, type Tool } from './store';
 
@@ -188,6 +189,11 @@ function startFresh(title: string) {
   const s = get();
   // Leeres Projekt (z. B. direkt nach „Neu“) überschreibt das gesicherte vorherige nicht
   const prev = s.history.entries.length ? { history: s.history, assets: s.assets, title: s.title, projectPath: s.projectPath, saveState: s.saveState } : s.previous;
+  // Das bisherige Bauteil dauerhaft ablegen (Projekt → Geschlossene Bauteile), nicht nur im einen Rückholplatz
+  if (s.history.entries.length && H.current(s.history)) {
+    const file = projectFileOf(s.history, s.assets, s.title);
+    if (file) void closePart(JSON.stringify(file)).then((err) => { if (err) notify(`„${s.title}“ ließ sich nicht ablegen. Bitte über „Zurückholen“ wiederherstellen und speichern.`, 'error', { details: [err] }); });
+  }
   set({ previous: prev, notice: s.notice?.action ? null : s.notice, history: H.emptyHistory(), assets: {}, title, projectPath: null, saveState: 'leer', question: null, newPartHint: null, compare: null, tool: 'orbit', focusGroup: null });
   return prev;
 }
@@ -201,17 +207,20 @@ export function newProject() {
   if (get().busy) { notify('Claude arbeitet noch. Erst abbrechen oder warten.'); return; }
   const prev = startFresh('Neues Bauteil');
   void show(null);
-  if (prev) notify('Neues Bauteil begonnen.', 'info', { action: { label: `„${prev.title}“ zurückholen`, run: restorePrevious } });
+  if (prev) notify(`Neues Bauteil begonnen. „${prev.title}“ liegt unter Projekt → Geschlossene Bauteile.`, 'info', { action: { label: 'Zurückholen', run: restorePrevious } });
 }
 
 export async function loadTemplate(t: { name: string; model: ModelDoc }) {
   set({ dialog: null });
-  const snap: H.Snap = { model: t.model, values: defaultValues(t.model), locked: [] };
+  if (get().busy) { notify('Claude arbeitet noch. Erst abbrechen oder warten.'); return; }
+  // Werte einer Vorlage sind Vorgaben der Vorlage, keine Vorschläge von Claude
+  const model: ModelDoc = { ...t.model, parameters: t.model.parameters.map((p) => (p.source === 'vorschlag' ? { ...p, source: 'angegeben' as const } : p)) };
+  const snap: H.Snap = { model, values: defaultValues(model), locked: [] };
   const errs = await show(snap, { fit: true, assets: {} });
   if (errs) { notify('Diese Vorlage lässt sich nicht berechnen.', 'error', { details: errs }); return; }
   const prev = startFresh(t.name);
   set((s) => ({ history: H.pushState(s.history, { kind: 'template', title: `Vorlage „${t.name}“`, detail: `${t.model.parameters.length} Maße`, snap }), saveState: 'ungesichert' }));
-  if (prev) notify(`Vorlage „${t.name}“ geladen.`, 'info', { action: { label: `„${prev.title}“ zurückholen`, run: restorePrevious } });
+  if (prev) notify(`Vorlage „${t.name}“ geladen. „${prev.title}“ liegt unter Projekt → Geschlossene Bauteile.`, 'info', { action: { label: 'Zurückholen', run: restorePrevious } });
 }
 
 function usedAssets(h: H.History, assets: Assets) {
@@ -220,15 +229,23 @@ function usedAssets(h: H.History, assets: Assets) {
   for (const e of h.entries) if (e.snap) scan(e.snap.model.geometry);
   return Object.fromEntries(Object.entries(assets).filter(([k]) => refs.has(k)));
 }
-function projectFile() {
-  const s = get(); const snap = H.current(s.history); if (!snap) return null;
-  const a = usedAssets(s.history, s.assets);
-  return makeProject(snap.model, snap.values, { title: s.title, locked: snap.locked, history: s.history, ...(Object.keys(a).length ? { assets: Object.fromEntries(Object.entries(a).map(([k, m]) => [k, enc(m)])) } : {}) });
+function projectFileOf(history: H.History, assets: Assets, title: string) {
+  const snap = H.current(history); if (!snap) return null;
+  const a = usedAssets(history, assets);
+  return makeProject(snap.model, snap.values, { title, locked: snap.locked, history, ...(Object.keys(a).length ? { assets: Object.fromEntries(Object.entries(a).map(([k, m]) => [k, enc(m)])) } : {}) });
+}
+const projectFile = () => { const s = get(); return projectFileOf(s.history, s.assets, s.title); };
+/** Meldet einen Schreibfehler mit Ursache und dem Ausweg „Speichern unter …“ */
+function writeFailed(what: string, e: unknown) {
+  const msg = e instanceof SaveError ? e.message : (e as Error)?.message ?? String(e);
+  notify(`${what} fehlgeschlagen.`, 'error', { details: [msg], action: { label: 'Speichern unter …', run: () => void save(true) } });
 }
 export async function save(as = false) {
   const p = projectFile(); if (!p) { notify('Es gibt noch nichts zu speichern.'); return; }
   const s = get();
-  const target = await saveAs(`${fileName(s.title)}.json`, JSON.stringify(p), 'json', as ? undefined : s.projectPath ?? undefined);
+  let target: string | null;
+  try { target = await saveAs(`${fileName(s.title)}.json`, JSON.stringify(p), 'json', as ? undefined : s.projectPath ?? undefined); }
+  catch (e) { writeFailed('Speichern', e); return; }
   if (target) { set({ projectPath: isDesktop ? target : null, saveState: 'gesichert' }); notify(`Gespeichert: ${baseName(target)}`, 'ok'); refreshRecent(); }
 }
 export async function loadProjectText(path: string, text: string, opts: { quiet?: boolean } = {}): Promise<boolean> {
@@ -254,17 +271,29 @@ export async function loadProjectText(path: string, text: string, opts: { quiet?
   if (errs && history !== original && !(await show(H.current(original) ?? fallback, { fit: true, assets }))) { history = original; errs = null; }
   if (errs) { notify(`„${baseName(path)}“ enthält eine Geometrie, die sich nicht berechnen lässt.`, 'error', { details: errs }); return false; }
   if (!opts.quiet) startFresh(p.project.title || p.project.model.name);
-  set({ history, assets, title: p.project.title || p.project.model.name, projectPath: isDesktop && !opts.quiet ? path : null, saveState: opts.quiet ? 'ungesichert' : 'gesichert', question: null });
+  // Nur ein echter, absoluter Pfad wird zum Speicherort (ein gezogener Dateiname ohne Ordner nicht)
+  const realPath = isDesktop && !opts.quiet && /^([a-zA-Z]:[\\/]|\\\\|\/)/.test(path) ? path : null;
+  set({ history, assets, title: p.project.title || p.project.model.name, projectPath: realPath, saveState: opts.quiet || !realPath ? 'ungesichert' : 'gesichert', question: null });
   return true;
 }
 export async function open() {
+  if (get().busy) { notify('Claude arbeitet noch. Erst abbrechen oder warten.'); return; }
   const f = await openProjectDialog();
   if (f) await loadProjectText(f.path, f.text);
   refreshRecent();
 }
 export async function openRecent(path: string) {
+  if (get().busy) { notify('Claude arbeitet noch. Erst abbrechen oder warten.'); return; }
   const r = await desktop!.readFile(path);
   if ('error' in r) notify(r.error, 'error'); else await loadProjectText(r.path, r.text);
+}
+/** Geschlossenes Bauteil wieder öffnen (das aktuelle wird dabei seinerseits abgelegt) */
+export async function openClosed(id: string, title: string) {
+  if (get().busy) { notify('Claude arbeitet noch. Erst abbrechen oder warten.'); return; }
+  const t = await readClosed(id);
+  if (!t) { notify(`„${title}“ ist nicht mehr vorhanden.`, 'error'); return; }
+  set({ dialog: null });
+  if (await loadProjectText(title, t)) set({ saveState: 'ungesichert' });
 }
 export const setTitle = (title: string) => set({ title, saveState: get().shown ? 'ungesichert' : get().saveState });
 
@@ -279,12 +308,16 @@ function exportMark(title: string) {
 function staleWarning() { if (isStale()) notify('Hinweis: Exportiert wurde der letzte gültige Stand, nicht die ungültige Eingabe.', 'info'); }
 export async function exportStl() {
   const s = get(); if (!s.shown) return;
-  const target = await saveAs(`${fileName(s.title)}.stl`, trianglesToStl(s.shown.triangles, s.shown.model.name), 'stl');
+  let target: string | null;
+  try { target = await saveAs(`${fileName(s.title)}.stl`, trianglesToStl(s.shown.triangles, s.shown.model.name), 'stl'); }
+  catch (e) { notify('STL-Export fehlgeschlagen.', 'error', { details: [(e as Error).message, 'Anderen Ordner wählen.'] }); return; }
   if (target) { exportMark('STL exportiert'); notify(`STL gespeichert: ${baseName(target)}`, 'ok'); staleWarning(); }
 }
 export async function export3mf() {
   const s = get(); if (!s.shown) return;
-  const target = await saveAs(`${fileName(s.title)}.3mf`, make3mf(), '3mf');
+  let target: string | null;
+  try { target = await saveAs(`${fileName(s.title)}.3mf`, make3mf(), '3mf'); }
+  catch (e) { notify('3MF-Export fehlgeschlagen.', 'error', { details: [(e as Error).message, 'Anderen Ordner wählen.'] }); return; }
   if (target) { exportMark('3MF exportiert'); notify(`3MF gespeichert: ${baseName(target)}`, 'ok'); staleWarning(); }
 }
 let detectedSlicer: string | null | undefined;
@@ -299,6 +332,7 @@ export const prettySlicer = (p: string) => baseName(p).replace(/\.exe$/i, '').re
 export async function sendToSlicer() {
   const s = get(); if (!s.shown || !desktop) return;
   const file = await desktop.tempWrite(`${fileName(s.title)}.3mf`, make3mf());
+  if (typeof file !== 'string') { notify('Die Datei für den Slicer ließ sich nicht schreiben.', 'error', { details: [file.error] }); return; }
   const slicer = await slicerName();
   const err = slicer ? await desktop.openWith(slicer, file) : await desktop.openPath(file);
   if (err) { notify('Der Slicer ließ sich nicht starten.', 'error', { details: [err, 'Pfad in den Einstellungen prüfen.'] }); return; }
@@ -325,6 +359,8 @@ export async function send(text: string, opts: { mode?: 'new' | 'change'; allowS
   const snap = currentSnap();
   const t = text.trim();
   if (!t && !opts.allowSuggestions) return;
+  if (t.length > MAX_PROMPT) { notify(`Der Text ist zu lang: ${t.length} von höchstens ${MAX_PROMPT} Zeichen.`, 'error'); return; }
+  if (!s.online) { pushError('nonet', { prompt: t, retryMode: s.question ? 'answer' : snap && opts.mode !== 'new' ? 'change' : 'new' }); return; }
   if (!s.question && snap && !opts.mode && looksLikeNewPart(t, snap.model)) { set({ newPartHint: t }); return; }
   set({ newPartHint: null });
   const isChange = !s.question && !!snap && opts.mode !== 'new';
@@ -335,6 +371,9 @@ export async function send(text: string, opts: { mode?: 'new' | 'change'; allowS
       ? { prompt: t || 'Bitte fehlende Maße als Vorschlagswerte ergänzen.', clarification: { originalPrompt: s.question.originalPrompt, questions: s.question.questions }, allowSuggestions: opts.allowSuggestions, image: s.image?.dataUrl }
       : { prompt: t, allowSuggestions: opts.allowSuggestions, image: s.image?.dataUrl };
   const hadImage = !!s.image;
+  const sentImage = s.image;
+  const sentQuestion = s.question;
+  const retryMode: 'new' | 'change' | 'answer' = s.question ? 'answer' : isChange ? 'change' : 'new';
   const shownPrompt = t || 'Vorschlagswerte verwenden';
   if (s.question) set((st) => ({ history: H.updateEntry(st.history, st.question!.entryId, { answered: true }) }));
   set((st) => ({ busy: { startedAt: Date.now(), prompt: shownPrompt, isChange }, image: null, prompt: '', historyOpen: st.historyOpen || (!!snap && window.innerWidth >= 1200) }));
@@ -362,25 +401,54 @@ export async function send(text: string, opts: { mode?: 'new' | 'change'; allowS
     };
     if (!isChange) {
       const errs0 = await show(entry.snap, { fit: true, assets: {} });
-      if (errs0) { pushError('Das neue Modell lässt sich nicht berechnen.', errs0, shownPrompt); return; }
+      if (errs0) { pushError('request', { message: 'Das neue Modell lässt sich nicht berechnen.', details: errs0, prompt: shownPrompt, retryMode }); restoreInput(t, sentImage, sentQuestion); return; }
       startFresh(m.name);
       set((st) => ({ history: H.pushState(st.history, entry), saveState: 'ungesichert', question: null }));
     } else {
       const errs = await commit(entry);
-      if (errs) { pushError('Die Änderung lässt sich nicht berechnen. Das Modell bleibt, wie es war.', errs, shownPrompt); return; }
+      if (errs) { pushError('request', { message: 'Die Änderung lässt sich nicht berechnen. Das Modell bleibt, wie es war.', details: errs, prompt: shownPrompt, retryMode }); restoreInput(t, sentImage, sentQuestion); return; }
       set({ question: null });
     }
     const r = get().shown?.result;
     if (r && r.bodies !== 1) notify(`Achtung: Das Modell besteht aus ${r.bodies} getrennten Körpern.`, 'error');
   } catch (e) {
-    const err = e as ApiError;
-    if (err.message === 'Abgebrochen.') { pushNote('Abgebrochen.', [], shownPrompt); }
-    else pushError(err.message, err.details ?? [], shownPrompt);
-    if (/angemeldet|nicht gefunden/.test(err.message)) refreshCli();
+    const err = e instanceof ApiError ? e : new ApiError((e as Error).message, [], 'unknown');
+    if (err.kind === 'aborted') set((st) => ({ history: H.pushMark(st.history, { kind: 'note', level: 'info', title: 'Abgebrochen', detail: 'Der Text steht wieder in der Eingabezeile.', prompt: shownPrompt, retryMode, errorKind: 'aborted' }) }));
+    else pushError(err.kind, { message: err.message, details: err.details, prompt: shownPrompt, retryMode, ...err.extra });
+    restoreInput(t, sentImage, sentQuestion);
+    // Status sofort an den echten Zustand anpassen (UX-036)
+    if (err.kind === 'offline') set({ cli: null });
+    else if (err.kind !== 'aborted') void refreshCli(err.kind === 'auth' || err.kind === 'missing');
   } finally { set({ busy: null }); abort = null; }
 }
-function pushError(title: string, details: string[], prompt?: string) { set((s) => ({ history: H.pushMark(s.history, { kind: 'note', level: 'error', title, details, prompt }) })); }
-function pushNote(title: string, details: string[], prompt?: string) { set((s) => ({ history: H.pushMark(s.history, { kind: 'note', level: 'info', title, details, prompt }) })); }
+export const MAX_PROMPT = 4000;
+/** Nach Fehler oder Abbruch: Text, Bild und offene Rückfrage zurück, damit nichts neu getippt werden muss (UX-063) */
+function restoreInput(text: string, image: AppStateImage, question: AppStateQuestion) {
+  set((st) => ({
+    prompt: st.prompt.trim() ? st.prompt : text, image: st.image ?? image,
+    ...(question ? { question, history: H.updateEntry(st.history, question.entryId, { answered: false }) } : {}),
+  }));
+}
+type AppStateImage = ReturnType<typeof get>['image'];
+type AppStateQuestion = ReturnType<typeof get>['question'];
+function pushError(kind: ErrorKind, o: { message?: string; details?: string[]; prompt?: string; retryMode?: 'new' | 'change' | 'answer'; resetAt?: number; cli?: string }) {
+  const t = errorText(kind, o);
+  set((s) => ({ history: H.pushMark(s.history, { kind: 'note', level: 'error', title: t.title, detail: t.fix, details: o.details?.filter(Boolean), prompt: o.prompt, retryMode: o.retryMode, errorKind: kind }) }));
+}
+/** „Erneut versuchen“ an einem Fehlereintrag: denselben Text mit derselben Art noch einmal senden */
+export function retryEntry(id: string) {
+  const e = get().history.entries.find((x) => x.id === id); if (!e?.prompt) return;
+  const text = e.prompt === 'Vorschlagswerte verwenden' ? '' : e.prompt;
+  set({ prompt: '' });
+  if (e.retryMode === 'answer' && get().question) void send(text, { allowSuggestions: !text });
+  else void send(text, { mode: e.retryMode === 'new' || !currentSnap() ? 'new' : 'change' });
+}
+/** Text eines Eintrags in die Eingabezeile übernehmen */
+export function editEntry(id: string) {
+  const e = get().history.entries.find((x) => x.id === id); if (!e?.prompt) return;
+  set({ prompt: e.prompt === 'Vorschlagswerte verwenden' ? '' : e.prompt });
+  window.setTimeout(() => { const el = document.getElementById('prompt-input') as HTMLTextAreaElement | null; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 0);
+}
 export function dismissQuestion() { const q = get().question; if (!q) return; set((s) => ({ question: null, history: H.updateEntry(s.history, q.entryId, { answered: true }) })); }
 
 // ---------- Bilder ----------
@@ -506,7 +574,14 @@ export function toggleRatioLock() { set((s) => ({ ratioLock: !s.ratioLock })); }
 export function toggleHistory() { const o = !get().historyOpen; set({ historyOpen: o }); try { localStorage.setItem('dk.historyOpen', o ? '1' : '0'); } catch { /* egal */ } }
 
 // ---------- Einstellungen, CLI ----------
-export const refreshCli = () => backendStatus().then((cli) => set({ cli }));
+export const refreshCli = (fresh = false) => backendStatus(fresh).then((cli) => set({ cli }));
+/** Billige Prüfung bei Fensterfokus: Dienst erreichbar? Nur wenn sich etwas geändert hat, den CLI-Status neu holen. */
+export async function checkLive() {
+  const ok = await ping();
+  if (!ok) { set({ cli: null }); return; }
+  if (get().cli === null || get().cli === undefined) void refreshCli();
+}
+export const setOnline = (online: boolean) => set({ online });
 export const refreshRecent = () => { desktop?.recent().then((recent) => set({ recent })); };
 const systemDark = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
 export function applyTheme(st: AppSettings = get().settings) {
@@ -523,19 +598,58 @@ export async function saveSettings(st: AppSettings) {
 
 // ---------- Automatische Sicherung ----------
 let autosaveTimer: number | undefined;
+let autosavePending = false;
+const autosaveText = () => { const p = projectFile(); if (!p) return null; const s = get(); return JSON.stringify({ ...p, path: s.projectPath, saveState: s.saveState }); };
 export function scheduleAutosave() {
   window.clearTimeout(autosaveTimer);
-  autosaveTimer = window.setTimeout(() => {
-    const p = projectFile(); if (!p) return;
-    const s = get();
-    void storeAutosave(JSON.stringify({ ...p, path: s.projectPath, saveState: s.saveState }));
-  }, 800);
+  autosavePending = true;
+  autosaveTimer = window.setTimeout(() => void flushAutosave(), 800);
 }
-export async function restoreAutosave() {
+/** Sicherung sofort schreiben (beim Schließen). Ein Fehler erscheint in der Kopfzeile, nie still. */
+export async function flushAutosave(): Promise<boolean> {
+  window.clearTimeout(autosaveTimer);
+  if (!autosavePending) return true;
+  autosavePending = false;
+  const text = autosaveText(); if (!text) return true;
+  const err = await storeAutosave(text);
+  set({ autosaveError: err });
+  if (err) { autosavePending = true; return false; }
+  return true;
+}
+/** Browserfenster wird geschlossen: ausstehende Sicherung ohne Warten abschicken */
+export function beaconFlush() {
+  if (!autosavePending || isDesktop) return;
+  const text = autosaveText(); if (text && beaconAutosave(text)) autosavePending = false;
+}
+/** Schließen der Desktop-App: sichern; läuft eine Generierung, erst nachfragen (UX-013) */
+export async function requestClose(): Promise<'ok' | 'wait'> {
+  if (get().busy) { set({ dialog: 'quit' }); return 'wait'; }
+  await flushAutosave();
+  return 'ok';
+}
+export async function quitNow() {
+  cancelGeneration();
+  set({ dialog: null });
+  await flushAutosave();
+  desktop?.closeReply?.('ok');
+}
+const CRASH_KEY = 'ms.restoreCrashes';
+const crashes = () => { try { return Number(localStorage.getItem(CRASH_KEY) || 0); } catch { return 0; } };
+const setCrashes = (n: number) => { try { localStorage.setItem(CRASH_KEY, String(n)); } catch { /* egal */ } };
+/** Wiederherstellung beim Start. Hat die Sicherung zweimal in Folge zum Absturz geführt, wird gefragt statt geladen (UX-070). */
+export async function restoreAutosave(force = false) {
   const t = await loadAutosave(); if (!t) return;
+  if (!force && crashes() >= 2) {
+    notify('Die automatische Sicherung hat beim Laden zweimal einen Fehler ausgelöst und wurde nicht geöffnet.', 'error', { action: { label: 'Trotzdem laden', run: () => void restoreAutosave(true) } });
+    return;
+  }
+  setCrashes(crashes() + 1);
   try {
     const j = JSON.parse(t);
     const ok = await loadProjectText('Automatische Sicherung', t, { quiet: true });
     if (ok) set({ projectPath: j.path ?? null, saveState: j.saveState ?? 'ungesichert' });
   } catch { /* beschädigte Sicherung ignorieren */ }
+  // Hat die Oberfläche das Bauteil 3 s lang ohne Absturz gezeigt, gilt die Wiederherstellung als gelungen
+  window.setTimeout(() => setCrashes(0), 3000);
 }
+export const restoreCrashCount = crashes;

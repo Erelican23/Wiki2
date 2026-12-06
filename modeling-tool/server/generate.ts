@@ -27,14 +27,14 @@ export function checkOutput(text: string, meshes: GenerateRequest['meshes'] = {}
   return v;
 }
 
-export async function generate(req: GenerateRequest, log: (s: string) => void = () => {}): Promise<GenerateResult> {
+export async function generate(req: GenerateRequest, log: (s: string) => void = () => {}, signal?: AbortSignal): Promise<GenerateResult> {
   const t0 = Date.now();
   const prompt = buildPrompt(req, loadSettings().tolerances);
   let current = prompt;
   let lastErrors: string[] = [];
   for (let attempt = 1; attempt <= 2; attempt++) {
     log(`Claude-Aufruf ${attempt} (${current.length} Zeichen)`);
-    const { text } = await askClaude(current, req.image);
+    const { text } = await askClaude(current, req.image, signal);
     const c = checkOutput(text, req.meshes);
     if (c.ok) return { response: c.value, attempts: attempt, durationMs: Date.now() - t0 };
     lastErrors = c.errors;

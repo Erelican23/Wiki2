@@ -20,11 +20,20 @@ const isWin = process.platform === 'win32';
 // Leeres Arbeitsverzeichnis, damit die CLI keine Projektdateien oder CLAUDE.md einliest
 const workDir = mkdtempSync(join(tmpdir(), 'morphsmith-cli-'));
 
+export type CliErrorKind = 'missing' | 'auth' | 'timeout' | 'failed' | 'limit' | 'aborted';
 export class CliError extends Error {
-  constructor(message: string, public kind: 'missing' | 'auth' | 'timeout' | 'failed') { super(message); }
+  /** raw: Rohausgabe der CLI (nur für „Technische Details“); resetAt: Freigabezeit bei Nutzungslimit (ms) */
+  constructor(message: string, public kind: CliErrorKind, public raw?: string, public resetAt?: number) { super(message); }
 }
 
-function run(args: string[], stdin: string, timeout = TIMEOUT): Promise<{ code: number | null; stdout: string; stderr: string }> {
+/** Beendet einen Prozess samt Unterprozessen (unter Windows startet die CLI oft über cmd.exe). */
+function killTree(child: ReturnType<typeof spawn>) {
+  if (child.exitCode !== null || child.killed) return;
+  if (isWin && child.pid) { try { spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }); return; } catch { /* unten */ } }
+  child.kill();
+}
+
+function run(args: string[], stdin: string, timeout = TIMEOUT, signal?: AbortSignal): Promise<{ code: number | null; stdout: string; stderr: string }> {
   const CLI = currentCli().path;
   return new Promise((resolve, reject) => {
     const env = { ...process.env };
@@ -39,16 +48,20 @@ function run(args: string[], stdin: string, timeout = TIMEOUT): Promise<{ code: 
       ? spawn(process.execPath, [CLI, ...args], { cwd: workDir, env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true })
       : spawn(cmd, finalArgs, { cwd: workDir, env, shell: useShell, windowsHide: true });
     let stdout = '', stderr = '';
-    const timer = setTimeout(() => { child.kill(); reject(new CliError(`Claude Code hat nicht innerhalb von ${Math.round(timeout / 1000)} s geantwortet.`, 'timeout')); }, timeout);
+    const onAbort = () => { clearTimeout(timer); killTree(child); reject(new CliError('Abgebrochen.', 'aborted')); };
+    if (signal?.aborted) { queueMicrotask(onAbort); }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => { killTree(child); reject(new CliError(`Claude Code hat nicht innerhalb von ${Math.round(timeout / 1000)} s geantwortet.`, 'timeout')); }, timeout);
     child.stdout.on('data', (d) => (stdout += d));
     child.stderr.on('data', (d) => (stderr += d));
     child.on('error', (e: NodeJS.ErrnoException) => {
       clearTimeout(timer);
-      reject(new CliError(e.code === 'ENOENT' ? `Claude-Code-CLI "${CLI}" wurde nicht gefunden. Ist sie installiert und im PATH?` : e.message, 'missing'));
+      reject(new CliError(`Claude-Code-CLI wurde nicht gefunden.`, 'missing', e.code === 'ENOENT' ? `Nicht startbar: ${CLI}` : `${CLI}: ${e.message}`));
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (isWin && code !== 0 && /is not recognized|nicht als interner|Pfad nicht finden|cannot find the path|Datei nicht finden|cannot find the file/i.test(stderr)) reject(new CliError(`Claude-Code-CLI "${CLI}" wurde nicht gefunden.`, 'missing'));
+      signal?.removeEventListener('abort', onAbort);
+      if (isWin && code !== 0 && /is not recognized|nicht als interner|Pfad nicht finden|cannot find the path|Datei nicht finden|cannot find the file/i.test(stderr)) reject(new CliError('Claude-Code-CLI wurde nicht gefunden.', 'missing', `${CLI}: ${stderr.trim().slice(0, 500)}`));
       else resolve({ code, stdout, stderr });
     });
     child.stdin.on('error', () => {});
@@ -84,7 +97,7 @@ type CliResult = { result?: string; is_error?: boolean; duration_ms?: number; to
  * Ruft die CLI auf und liefert den Antworttext des Modells.
  * Mit Bild läuft die Eingabe als stream-json (eine Nutzernachricht mit Bild- und Textblock).
  */
-export async function askClaude(prompt: string, image?: string): Promise<{ text: string; durationMs?: number; costUsd?: number }> {
+export async function askClaude(prompt: string, image?: string, signal?: AbortSignal): Promise<{ text: string; durationMs?: number; costUsd?: number }> {
   const img = image ? parseImage(image) : null;
   if (image && !img) throw new CliError('Das Bild hat kein unterstütztes Format (PNG, JPEG, WebP, GIF).', 'failed');
   const base = img ? ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'] : ['-p', '--output-format', 'json'];
@@ -93,8 +106,8 @@ export async function askClaude(prompt: string, image?: string): Promise<{ text:
     : prompt;
   const MODEL = currentModel();
   const extra = ['--tools', '', '--no-session-persistence', ...(MODEL ? ['--model', MODEL] : [])];
-  let r = await run([...base, ...extra], stdin);
-  if (r.code !== 0 && /unknown option|unbekannte option/i.test(r.stderr)) r = await run([...base, ...(MODEL ? ['--model', MODEL] : [])], stdin); // ältere CLI-Versionen
+  let r = await run([...base, ...extra], stdin, TIMEOUT, signal);
+  if (r.code !== 0 && /unknown option|unbekannte option/i.test(r.stderr)) r = await run([...base, ...(MODEL ? ['--model', MODEL] : [])], stdin, TIMEOUT, signal); // ältere CLI-Versionen
   let out: CliResult | undefined;
   if (img) {
     // stream-json: eine JSON-Zeile pro Ereignis, das Ergebnis steht in der Zeile mit type "result"
@@ -107,8 +120,13 @@ export async function askClaude(prompt: string, image?: string): Promise<{ text:
   }
   const msg = out?.result || r.stderr.trim() || r.stdout.trim();
   if (!out || out.is_error || r.code !== 0) {
-    if (/auth|log ?in|sign(ed)? in|api key|anmeld/i.test(msg)) throw new CliError(`Claude Code ist nicht angemeldet. Starte einmal „claude“ im Terminal und melde dich an. (${msg.slice(0, 300)})`, 'auth');
-    throw new CliError(`Claude Code meldet einen Fehler: ${msg.slice(0, 500) || `Exit-Code ${r.code}`}`, 'failed');
+    const raw = msg.slice(0, 2000) || `Exit-Code ${r.code}`;
+    if (/usage limit|rate limit|limit reached|limit will reset|nutzungslimit/i.test(msg)) {
+      const t = /\|(\d{10})\b/.exec(msg);
+      throw new CliError('Das Nutzungslimit von Claude ist erreicht.', 'limit', raw, t ? Number(t[1]) * 1000 : undefined);
+    }
+    if (/auth|log ?in|sign(ed)? in|api key|anmeld/i.test(msg)) throw new CliError('Claude Code ist nicht angemeldet.', 'auth', raw);
+    throw new CliError('Claude Code meldet einen Fehler.', 'failed', raw);
   }
   return { text: out.result ?? '', durationMs: out.duration_ms, costUsd: out.total_cost_usd };
 }

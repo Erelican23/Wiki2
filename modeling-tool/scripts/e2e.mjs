@@ -17,7 +17,8 @@ const U_PROMPT = 'Erstelle einen U-förmigen Halter mit 70 mm Länge für ein 50
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, acceptDownloads: true });
 const consoleErrors = [];
-page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+// Absichtlich ausgelöste Fehlantworten (Sicherung 500, Nutzungslimit 503) erzeugen Netzwerkmeldungen des Browsers; die zählen nicht
+page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource: the server responded with a status of (500|503)/.test(m.text())) consoleErrors.push(m.text()); });
 await page.goto('http://localhost:5173/');
 await page.getByTestId('cli-status').filter({ hasText: 'bereit' }).first().waitFor();
 
@@ -392,6 +393,118 @@ check('Einstellungen: kein „nicht erreichbar“ bei laufendem Dienst', !(await
 await page.keyboard.press('Escape');
 await page.waitForTimeout(200);
 check('Abbrechen nimmt die Vorschau des Farbschemas zurück', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light');
+
+// 14) Sofortschutz (Schritt 1 des Audit-Plans)
+{
+  // UX-004: jeder Dialog schließt mit genau einem Esc
+  const oneEsc = async (open, testid) => { await open(); await page.getByTestId(testid).waitFor(); await page.waitForTimeout(250); const tipShown = await page.locator('.tip').count(); await page.keyboard.press('Escape'); await page.waitForTimeout(250); return (await page.getByTestId(testid).count()) === 0 && tipShown === 0; };
+  const escOk = [
+    await oneEsc(() => menu('Tastenkürzel'), 'shortcuts'),
+    await oneEsc(async () => { await page.getByTestId('project-menu').click(); await page.getByTestId('menu-settings').click(); }, 'settings-dialog'),
+    await oneEsc(async () => { await page.getByTestId('project-menu').click(); await page.getByTestId('menu-templates').click(); }, 'gallery'),
+    await oneEsc(async () => { await page.getByTestId('project-menu').click(); await page.getByTestId('menu-closed').click(); }, 'closed-dialog'),
+  ];
+  check('Esc schließt Kürzel-, Einstellungs-, Vorlagen- und Ablage-Dialog beim ersten Druck, ohne Tooltip', escOk.every(Boolean), escOk.join(','));
+
+  // UX-001: zwei Neustarts hintereinander verlieren nichts
+  const loadTpl = async (id) => { await page.getByTestId('project-menu').click(); await page.getByTestId('menu-templates').click(); await page.locator(`[data-template="${id}"]`).first().click(); await page.getByTestId('params').waitFor(); await page.waitForTimeout(400); };
+  await loadTpl('winkel');
+  const winkelDims = await dims();
+  check('Vorlage: kein Text behauptet, Claude habe Werte ergänzt (UX-023)', !/Claude ergänzt/.test(await page.locator('aside').last().innerText()));
+  await loadTpl('rohrschelle');
+  await page.keyboard.press('Control+n');
+  await page.waitForTimeout(800);
+  await page.getByTestId('project-menu').click(); await page.getByTestId('menu-closed').click();
+  await page.getByTestId('closed-row').first().waitFor();
+  const closedTitles = await page.getByTestId('closed-row').allInnerTexts();
+  check('Zwei Neustarts: beide vorigen Bauteile liegen unter „Geschlossene Bauteile“', closedTitles.some((t) => t.startsWith('Winkel')) && closedTitles.some((t) => t.startsWith('Rohrschelle')), closedTitles.slice(0, 3).join(' | ').replace(/\n/g, ' '));
+  await page.getByTestId('closed-row').filter({ hasText: 'Winkel' }).first().click();
+  await page.getByTestId('params').waitFor(); await page.waitForTimeout(500);
+  check('Geschlossenes Bauteil öffnet mit seinen Maßen', (await dims()) === winkelDims, await dims());
+  check('Kein Hinweistext behauptet mehr „bleibt im Verlauf“', !(await page.content()).includes('bleibt im Verlauf'));
+
+  // UX-032: Plakette zeigt Befunde auch ohne Bauteil-Spalte
+  await page.getByRole('button', { name: 'Bauteil-Spalte ausblenden' }).click();
+  await page.locator('.check.ok, .check.warn').first().waitFor({ state: 'detached', timeout: 2000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  await page.getByTestId('print-pill').click();
+  check('Druckbarkeits-Plakette öffnet die Befunde ohne Bauteil-Spalte', await page.getByTestId('checks-pop').isVisible().catch(() => false));
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Bauteil-Spalte einblenden' }).click();
+  await page.getByTestId('params').waitFor();
+
+  // UX-002: fehlgeschlagene Sicherung wird sichtbar
+  await page.route('**/api/autosave', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 500, body: 'kaputt' }) : r.continue()));
+  await page.locator('input[data-param]').first().fill('33');
+  await page.locator('input[data-param]').first().press('Enter');
+  await page.waitForTimeout(2000);
+  check('Fehlgeschlagene automatische Sicherung zeigt die Kopfzeile innerhalb von 2 s', /fehlgeschlagen/.test(await page.getByTestId('savestate').innerText()), await page.getByTestId('savestate').innerText());
+  await page.unroute('**/api/autosave');
+  await page.locator('input[data-param]').first().fill('34');
+  await page.locator('input[data-param]').first().press('Enter');
+  await page.waitForTimeout(1500);
+  check('Nach erfolgreicher Sicherung verschwindet die Warnung', !/fehlgeschlagen/.test(await page.getByTestId('savestate').innerText()));
+
+  if (logDir) {
+    // UX-010 + UX-063: Fehler mit verständlichem Text, Prompt bleibt, „Erneut versuchen“
+    await prompt().fill('NUTZUNGSLIMIT Abstandshalter mit Bohrung');
+    await page.getByTestId('send-new').click();
+    await page.locator('[data-entry="note"]').last().waitFor({ timeout: 20000 });
+    await page.waitForTimeout(300);
+    const errEntry = await page.locator('[data-entry="note"]').last().innerText();
+    check('Nutzungslimit: verständlicher Titel mit Freigabezeit, Rohtext nur in den Details', /Nutzungslimit von Claude erreicht/.test(errEntry) && /Wieder verfügbar ab/.test(errEntry) && !/usage limit reached/.test(errEntry.split('Technische Details')[0]), errEntry.slice(0, 140).replace(/\n/g, ' | '));
+    check('Nach dem Fehler steht der Text wieder in der Eingabezeile', (await prompt().inputValue()) === 'NUTZUNGSLIMIT Abstandshalter mit Bohrung');
+    check('Fehlereintrag hat „Erneut versuchen“', await page.getByTestId('retry').isVisible());
+    check('Kein Text der Oberfläche nennt npm, Backend oder einen HTTP-Status', !/npm|Backend|Fehler 50\d|HTTP 50\d/.test(await page.locator('body').innerText()));
+    await prompt().fill('');
+
+    // UX-003: Abbrechen gibt die CLI sofort frei
+    await prompt().fill('LANGSAM Abstandshalter');
+    await page.getByTestId('send-new').click();
+    await page.getByTestId('progress').waitFor();
+    await page.waitForTimeout(1000);
+    await page.getByTestId('progress').getByRole('button', { name: 'Abbrechen' }).click();
+    await page.getByTestId('progress').waitFor({ state: 'detached', timeout: 5000 });
+    check('Nach dem Abbrechen steht der Text wieder in der Eingabezeile', (await prompt().inputValue()) === 'LANGSAM Abstandshalter');
+    await prompt().fill('Abstandshalter 12 mm');
+    const t0 = Date.now();
+    await page.getByTestId('send-new').click();
+    await page.getByTestId('progress').waitFor({ state: 'detached', timeout: 20000 });
+    await page.waitForTimeout(300);
+    const lastNote = await page.locator('[data-entry]').last().innerText();
+    check('Neue Anfrage direkt nach dem Abbrechen wird angenommen', !/läuft schon|bereits/.test(lastNote) && Date.now() - t0 < 15000, `${Date.now() - t0} ms`);
+  }
+
+  // UX-070: Renderfehler zeigt eine Fehlerseite; Neu laden stellt das Bauteil wieder her
+  const before = await dims();
+  await page.waitForTimeout(1200); // Sicherung abwarten
+  const errsBefore = consoleErrors.length;
+  await page.evaluate(() => { window.__msCrash = true; });
+  await page.locator('input[data-param]').first().fill('35');
+  await page.getByTestId('crash').waitFor({ timeout: 5000 }).catch(() => {});
+  check('Renderfehler zeigt die Fehlerseite statt einer weißen Seite', await page.getByTestId('crash').isVisible().catch(() => false));
+  await page.evaluate(() => { window.__msCrash = false; });
+  consoleErrors.splice(errsBefore); // der absichtliche Absturz protokolliert Fehler in der Konsole
+  await page.reload();
+  await page.getByTestId('params').waitFor({ timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(800);
+  check('Nach „Neu laden“ ist das Bauteil wiederhergestellt', (await page.getByTestId('params').count()) > 0 && (await dims()) === before, await dims().catch(() => '–'));
+
+  // UX-063: zu langer Text lässt sich nicht senden
+  await prompt().fill('x'.repeat(4500));
+  check('4500 Zeichen: Senden gesperrt, Hinweis nennt die Grenze', (await page.getByTestId('send').isDisabled()) && /4\.000/.test(await page.getByTestId('prompt-length').innerText()), await page.getByTestId('prompt-length').innerText().catch(() => ''));
+  await prompt().fill('');
+
+  // UX-036: ohne Internet zeigt der Status das und sperrt das Senden
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await page.waitForTimeout(200);
+  await prompt().fill('Bohrung vergrößern');
+  check('Offline: Status „Keine Internetverbindung“, Ändern gesperrt', /Keine Internetverbindung/.test(await page.getByTestId('cli-status').first().innerText()) && await page.getByTestId('send').isDisabled());
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForTimeout(200);
+  check('Wieder online: Ändern freigegeben', !(await page.getByTestId('send').isDisabled()));
+  await prompt().fill('');
+}
 
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));
 await browser.close();

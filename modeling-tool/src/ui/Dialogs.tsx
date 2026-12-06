@@ -2,7 +2,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatGermanNumber, parseGermanNumber } from '../core/expr';
-import { getSettings, type AppSettings } from './api';
+import { getSettings, listClosed, type AppSettings, type ClosedPart } from './api';
 import { Icon } from './icons';
 import { desktop, isDesktop } from './platform';
 import { TEMPLATES, useTemplateThumbs } from './PromptStrip';
@@ -18,7 +18,8 @@ function Shell({ open, onClose, title, wide, children, testid, desc }: { open: b
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content className={`dialog ${wide ? 'wide' : ''}`} data-testid={testid}>
-          <div className="dlg-h"><Dialog.Title>{title}</Dialog.Title><Dialog.Close asChild><IconButton icon="x" label="Schließen" /></Dialog.Close></div>
+          {/* Kein Tooltip am Schließen-Knopf: er bekäme beim Öffnen den Fokus, und Esc schlösse dann erst den Tooltip (UX-004) */}
+          <div className="dlg-h"><Dialog.Title>{title}</Dialog.Title><Dialog.Close asChild><button type="button" className="ib" aria-label="Schließen"><Icon name="x" size={16} /></button></Dialog.Close></div>
           {desc ? <Dialog.Description className="hint">{desc}</Dialog.Description> : <Dialog.Description className="sr-only">{title}</Dialog.Description>}
           {children}
         </Dialog.Content>
@@ -36,6 +37,16 @@ export function Dialogs() {
       {dialog === 'settings' && <SettingsDialog onClose={close} />}
       {dialog === 'templates' && <TemplatesDialog onClose={close} />}
       {dialog === 'shortcuts' && <ShortcutsDialog onClose={close} />}
+      {dialog === 'closed' && <ClosedDialog onClose={close} />}
+      {dialog === 'quit' && (
+        <Shell open onClose={() => { close(); desktop?.closeReply?.('wait'); }} title="Claude arbeitet noch" testid="quit-dialog"
+          desc="Claude erstellt gerade ein Modell. Beim Beenden wird die Anfrage abgebrochen; das Bauteil selbst ist gesichert.">
+          <div className="dlg-f">
+            <button type="button" className="btn" onClick={close}>Weiterarbeiten</button>
+            <button type="button" className="btn primary" onClick={() => void A.quitNow()} data-testid="quit-now">Trotzdem beenden</button>
+          </div>
+        </Shell>
+      )}
       {pick && (
         <Shell open onClose={() => set({ pick3mf: null })} title={`Objekt aus „${pick.file}“`} testid="pick3mf"
           desc={`Die Datei enthält ${pick.objects.length} Objekte. Eines wählen oder alle zusammen mit ihrer Lage aus dem Slicer übernehmen.`}>
@@ -57,7 +68,7 @@ export function Dialogs() {
 function TemplatesDialog({ onClose }: { onClose: () => void }) {
   const thumbs = useTemplateThumbs();
   return (
-    <Shell open onClose={onClose} title="Vorlagen" wide testid="gallery" desc="Sofort bearbeitbare Startpunkte. Das aktuelle Bauteil bleibt im Verlauf und lässt sich mit Strg+Z zurückholen.">
+    <Shell open onClose={onClose} title="Vorlagen" wide testid="gallery" desc="Sofort bearbeitbare Startpunkte. Das aktuelle Bauteil wird geschlossen und unter Projekt → Geschlossene Bauteile aufbewahrt.">
       <div className="tgrid big">
         {TEMPLATES.map((t) => (
           <button key={t.id} type="button" className="tcard" onClick={() => void A.loadTemplate(t)} data-template={t.id}>
@@ -66,6 +77,26 @@ function TemplatesDialog({ onClose }: { onClose: () => void }) {
           </button>
         ))}
       </div>
+    </Shell>
+  );
+}
+
+function ClosedDialog({ onClose }: { onClose: () => void }) {
+  const [list, setList] = useState<ClosedPart[] | null>(null);
+  useEffect(() => { void listClosed().then(setList); }, []);
+  const when = (t: number) => new Date(t).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <Shell open onClose={onClose} title="Geschlossene Bauteile" testid="closed-dialog"
+      desc="Vor jedem „Neues Bauteil“, jeder Vorlage, jedem Öffnen und Import wird das bisherige Bauteil mit seinem Verlauf hier abgelegt. Die letzten 20 bleiben erhalten.">
+      {list === null ? <p className="hint"><span className="spin" /> Lade …</p> : list.length === 0 ? <p className="hint">Noch keine geschlossenen Bauteile.</p> : (
+        <div className="pick-list">
+          {list.map((c) => (
+            <button key={c.id} type="button" className="pick-row" onClick={() => void A.openClosed(c.id, c.title)} data-testid="closed-row">
+              <b>{c.title}</b><span>{when(c.time)} · {c.bytes < 1e6 ? `${Math.max(1, Math.round(c.bytes / 1024))} KB` : `${fmt(c.bytes / 1e6)} MB`}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </Shell>
   );
 }

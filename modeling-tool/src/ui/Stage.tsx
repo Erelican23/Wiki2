@@ -225,11 +225,24 @@ function Readout() {
     <div className="readout" data-testid="dims">
       <span className="val">{fmt(size[0])} × {fmt(size[1])} × {fmt(size[2])} <small>mm</small></span>
       {lichte && <span className="sub">{lichte.label} {fmt(lichte.value, 2)} mm</span>}
-      <button type="button" className={`pill ${!checks ? '' : warn.length ? 'warn' : 'ok'}`} data-testid="print-pill"
-        onClick={() => document.getElementById('sec-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-        title={warn.map((w) => w.text).join('\n') || undefined}>
-        {!checks ? 'Prüfe Druckbarkeit' : warn.length ? <><Icon name="warn" size={12} />{warn.length} {warn.length === 1 ? 'Hinweis' : 'Hinweise'}</> : <><Icon name="check" size={12} />Druckbar</>}
-      </button>
+      {/* Plakette öffnet die Befunde als Aufklapper, auch wenn die Bauteil-Spalte ausgeblendet ist (UX-032) */}
+      <Popover.Root>
+        <Popover.Trigger asChild>
+          <button type="button" className={`pill ${!checks ? '' : warn.length ? 'warn' : 'ok'}`} data-testid="print-pill"
+            onClick={() => document.getElementById('sec-checks')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+            {!checks ? 'Prüfe Druckbarkeit' : warn.length ? <><Icon name="warn" size={12} />{warn.length} {warn.length === 1 ? 'Hinweis' : 'Hinweise'}</> : <><Icon name="check" size={12} />Druckbar</>}
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content className="pop checks-pop" align="start" sideOffset={6} data-testid="checks-pop" aria-label="Druckbarkeit">
+            <b>Druckbarkeit</b>
+            <ul className="checks">
+              {!checks && <li className="check pending"><span className="spin" />Wird geprüft</li>}
+              {checks?.map((c) => <li key={c.id} className={`check ${c.level}`}><Icon name={c.level === 'ok' ? 'check' : 'warn'} size={14} />{c.text}</li>)}
+            </ul>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
     </div>
   );
 }

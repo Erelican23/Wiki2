@@ -4,7 +4,7 @@
  */
 export interface RecentFile { path: string; name: string; time: number }
 interface DesktopApi {
-  saveFile(o: { defaultName: string; data: string | ArrayBuffer; filters: { name: string; extensions: string[] }[]; path?: string }): Promise<string | null>;
+  saveFile(o: { defaultName: string; data: string | ArrayBuffer; filters: { name: string; extensions: string[] }[]; path?: string }): Promise<string | null | { error: string }>;
   openProject(): Promise<{ path: string; text: string } | null>;
   readFile(path: string): Promise<{ path: string; text: string } | { error: string }>;
   recent(): Promise<RecentFile[]>;
@@ -12,17 +12,28 @@ interface DesktopApi {
   openPath(path: string): Promise<string>;
   openWith(app: string, path: string): Promise<string | null>;
   pickFile(o: { filters: { name: string; extensions: string[] }[] }): Promise<string | null>;
-  tempWrite(name: string, data: ArrayBuffer): Promise<string>;
+  tempWrite(name: string, data: ArrayBuffer): Promise<string | { error: string }>;
   readImage(): Promise<{ name: string; dataUrl: string } | null>;
   detectSlicer(): Promise<string | null>;
+  autosave?(text: string): Promise<string | null>;
+  pathForFile?(f: File): string | null;
+  onCloseRequest?(cb: () => void): void;
+  closeReply?(r: 'ok' | 'wait'): void;
 }
+
+/** Schreibfehler mit verständlicher Ursache (vom Hauptprozess) */
+export class SaveError extends Error {}
 
 export const desktop: DesktopApi | undefined = (window as unknown as { desktop?: DesktopApi }).desktop;
 export const isDesktop = !!desktop;
 
 export async function saveAs(defaultName: string, data: string | ArrayBuffer, kind: 'json' | 'stl' | '3mf', path?: string): Promise<string | null> {
   const filters = { json: [{ name: 'MorphSmith-Projekt', extensions: ['json'] }], stl: [{ name: 'STL', extensions: ['stl'] }], '3mf': [{ name: '3MF', extensions: ['3mf'] }] }[kind];
-  if (desktop) return desktop.saveFile({ defaultName, data, filters, path });
+  if (desktop) {
+    const r = await desktop.saveFile({ defaultName, data, filters, path });
+    if (r && typeof r === 'object') throw new SaveError(r.error);
+    return r;
+  }
   const type = kind === 'json' ? 'application/json' : kind === 'stl' ? 'model/stl' : 'model/3mf';
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement('a');

@@ -19,6 +19,7 @@ export function TopBar() {
   const hasModel = useApp((s) => !!s.shown);
   const recent = useApp((s) => s.recent);
   const draft = useApp((s) => s.draft);
+  const autosaveError = useApp((s) => s.autosaveError);
   const slicerPath = useApp((s) => s.settings.slicerPath);
   const [slicer, setSlicer] = useState<string | null>(null);
   useEffect(() => { void A.slicerName().then(setSlicer); }, [slicerPath]);
@@ -52,6 +53,7 @@ export function TopBar() {
               </Menu.Sub>
             )}
             <Menu.Item className="mi" onSelect={A.pickImport} data-testid="menu-import"><Icon name="down" />STL, 3MF, STEP, OBJ importieren …</Menu.Item>
+            <Menu.Item className="mi" onSelect={() => set({ dialog: 'closed' })} data-testid="menu-closed"><Icon name="clock" />Geschlossene Bauteile …</Menu.Item>
             <Menu.Separator className="msep" />
             <Menu.Item className="mi" disabled={!hasModel} onSelect={() => void A.save()}><Icon name="save" />Speichern<kbd>Strg+S</kbd></Menu.Item>
             <Menu.Item className="mi" disabled={!hasModel} onSelect={() => void A.save(true)}><Icon name="save" />Speichern unter …<kbd>Strg+Umschalt+S</kbd></Menu.Item>
@@ -64,7 +66,9 @@ export function TopBar() {
 
       <div className="ttl">
         <input className="ttl-in" value={title} onChange={(e) => A.setTitle(e.target.value)} aria-label="Name des Bauteils" spellCheck={false} size={Math.max(8, Math.min(40, title.length + 1))} />
-        <span className="ttl-st" data-testid="savestate">{savedLabel(saveState, path)}</span>
+        {autosaveError
+          ? <button type="button" className="ttl-st warn linklike" data-testid="savestate" title={autosaveError} onClick={() => void A.save(true)}>Automatische Sicherung fehlgeschlagen – Speichern</button>
+          : <span className="ttl-st" data-testid="savestate">{savedLabel(saveState, path)}</span>}
       </div>
       <div className="grow" />
       <IconButton icon="undo" label="Rückgängig" kbd="Strg+Z" onClick={A.undo} disabled={!canUndo(history) && !previous && !draft} data-testid="undo" />

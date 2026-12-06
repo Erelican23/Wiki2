@@ -126,4 +126,59 @@ describe('Backend mit Test-Double der CLI', () => {
     const r = await post({ prompt: 'x', model: { format: 'falsch' } });
     expect(r.status).toBe(400);
   });
+
+  it('Abbrechen beendet den CLI-Prozess, die nächste Anfrage wird sofort angenommen (UX-003)', async () => {
+    const ac = new AbortController();
+    const slow = fetch(`http://127.0.0.1:${PORT}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: 'LANGSAM Abstandshalter' }), signal: ac.signal }).catch(() => null);
+    const deadline = Date.now() + 10000;
+    while (!calls().some((c) => c.prompt.includes('LANGSAM')) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    const pid = (calls().find((c) => c.prompt.includes('LANGSAM')) as unknown as { pid: number }).pid;
+    ac.abort(); await slow;
+    await new Promise((r) => setTimeout(r, 500));
+    const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
+    expect(alive).toBe(false);
+    const t = Date.now();
+    const r = await post({ prompt: 'Abstandshalter' });
+    expect(r.status).toBe(200);
+    expect(Date.now() - t).toBeLessThan(5000);
+  }, 20000);
+
+  it('Fehlerarten: Nutzungslimit mit Freigabezeit, fehlende Anmeldung; Rohtext nur in den Details (UX-010)', async () => {
+    const lim = await post({ prompt: 'NUTZUNGSLIMIT Abstandshalter' });
+    expect(lim.status).toBe(503);
+    expect(lim.data.kind).toBe('limit');
+    expect(lim.data.resetAt).toBe(1767225600000);
+    expect(lim.data.error).not.toMatch(/usage/);
+    expect(lim.data.details.join(' ')).toMatch(/usage limit/);
+    const auth = await post({ prompt: 'NICHTANGEMELDET Abstandshalter' });
+    expect(auth.data.kind).toBe('auth');
+    expect(auth.data.cli).toMatch(/fake-claude/);
+    const st = await fetch(`http://127.0.0.1:${PORT}/api/status`).then((x) => x.json());
+    expect(st.loggedIn).toBe(false); // letzter Aufruf zählt, ohne neuen Prozessstart
+    const st2 = await fetch(`http://127.0.0.1:${PORT}/api/status?fresh=1`).then((x) => x.json());
+    expect(st2.loggedIn).toBe(true);
+    const long = await post({ prompt: 'x'.repeat(4001) });
+    expect(long.data.kind).toBe('too_long');
+  });
+
+  it('automatische Sicherung nimmt auch große Projekte an (UX-002)', async () => {
+    const big = JSON.stringify({ format: 'x', pad: 'a'.repeat(25 * 1024 * 1024) });
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/autosave`, { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: big });
+    expect(r.status).toBe(204);
+    const back = await fetch(`http://127.0.0.1:${PORT}/api/autosave`).then((x) => x.text());
+    expect(back.length).toBe(big.length);
+  });
+
+  it('geschlossene Bauteile: ablegen, auflisten, laden; höchstens 20 (UX-001)', async () => {
+    for (let i = 0; i < 22; i++) {
+      const r = await fetch(`http://127.0.0.1:${PORT}/api/closed`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ title: `Teil ${i}`, n: i }) });
+      expect(r.status).toBe(200);
+    }
+    const list = await fetch(`http://127.0.0.1:${PORT}/api/closed`).then((x) => x.json()) as { id: string; title: string }[];
+    expect(list.length).toBe(20);
+    expect(list.map((x) => x.title)).toContain('Teil 21');
+    const one = await fetch(`http://127.0.0.1:${PORT}/api/closed/${list[0].id}`).then((x) => x.json());
+    expect(one.title).toMatch(/Teil/);
+    expect((await fetch(`http://127.0.0.1:${PORT}/api/closed/..%2Fsettings`)).status).toBe(404);
+  });
 });

@@ -65,7 +65,7 @@ Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippe
   am selben Maß werden zusammengefasst), Elemente, Importe, Exporte („STL exportiert, Stand 4 · 81,6 × 70 × 23 mm“), Rückfragen
   mit Antwort-Schaltflächen und Fehler mit aufklappbaren Details. „Zurück zu hier“ stellt einen Stand wieder her (selbst
   rückgängig machbar), „Vorher zeigen“ legt den früheren Stand orange über das Modell. Strg+Z/Y laufen über denselben Verlauf.
-  Der Verlauf wird im Projekt gespeichert. „Neu“, Vorlage, Öffnen und Import lassen das vorige Bauteil zurückholen (Strg+Z).
+  Der Verlauf wird im Projekt gespeichert. Vor „Neu“, Vorlage, Öffnen und Import wird das bisherige Bauteil samt Verlauf unter Projekt → Geschlossene Bauteile abgelegt (die letzten 20); das zuletzt geschlossene holt auch Strg+Z zurück.
 - **Eingabezeile (unter dem Modell):** Änderung beschreiben (Enter sendet), Bild anhängen (Knopf, Strg+V, ins Fenster ziehen),
   „Neues Bauteil“, Claude-Status. Klingt ein Text nach einem neuen Teil, fragt ein Hinweis „Neues Bauteil anlegen“ oder
   „Als Änderung senden“; einen Modusschalter gibt es nicht mehr.

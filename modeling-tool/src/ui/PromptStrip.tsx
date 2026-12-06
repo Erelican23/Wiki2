@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import templates from '../templates/templates.json';
 import { evaluateModel, triangulate } from '../core/geometry';
 import { defaultValues, type ModelDoc } from '../core/model';
-import { Busy, QuestionCard } from './HistoryPanel';
+import { Busy, ErrorActions, QuestionCard, TechDetails } from './HistoryPanel';
 import { Icon } from './icons';
 import { baseName, isDesktop } from './platform';
 import * as A from './state/actions';
@@ -37,10 +37,11 @@ export function useTemplateThumbs() {
   return thumbs;
 }
 
-export const cliReady = (c: CliStatus | null | undefined) => c === undefined || (!!c?.version && c.loggedIn !== false);
-export function cliLabel(c: CliStatus | null | undefined) {
+export const cliReady = (c: CliStatus | null | undefined, online = true) => online && (c === undefined || (!!c?.version && c.loggedIn !== false));
+export function cliLabel(c: CliStatus | null | undefined, online = true) {
+  if (!online) return 'Keine Internetverbindung';
   if (c === undefined) return 'Prüfe Claude …';
-  if (!c) return 'Lokaler Dienst nicht erreichbar';
+  if (!c) return 'MorphSmith-Dienst antwortet nicht';
   if (!c.version) return 'Claude-CLI nicht gefunden';
   if (c.loggedIn === false) return 'Claude nicht angemeldet';
   return 'Claude bereit';
@@ -48,14 +49,24 @@ export function cliLabel(c: CliStatus | null | undefined) {
 
 function CliStatusButton() {
   const cli = useApp((s) => s.cli);
-  const ok = cliReady(cli) && cli !== undefined;
+  const online = useApp((s) => s.online);
+  const ok = cliReady(cli, online) && cli !== undefined;
   return (
-    <button type="button" className={`cli ${cli === undefined ? '' : ok ? 'ok' : 'bad'}`} onClick={() => set({ dialog: 'settings' })} data-testid="cli-status"
+    <button type="button" className={`cli ${cli === undefined && online ? '' : ok ? 'ok' : 'bad'}`} onClick={() => set({ dialog: 'settings' })} data-testid="cli-status"
       title={cli?.version ? `Claude Code ${cli.version}` : undefined}>
-      <span className="dot" aria-hidden="true" />{cliLabel(cli)}
+      <span className="dot" aria-hidden="true" />{cliLabel(cli, online)}
     </button>
   );
 }
+
+/** Zeichenzähler ab 3500 Zeichen; über der Grenze ist Senden gesperrt (UX-063) */
+function LengthHint({ text }: { text: string }) {
+  const n = text.trim().length;
+  if (n < 3500) return null;
+  return <span className={`len ${n > A.MAX_PROMPT ? 'over' : ''}`} role={n > A.MAX_PROMPT ? 'alert' : undefined} data-testid="prompt-length">{n.toLocaleString('de-DE')} / {A.MAX_PROMPT.toLocaleString('de-DE')}{n > A.MAX_PROMPT ? ' Zeichen, bitte kürzen' : ''}</span>;
+}
+const tooLong = (t: string) => t.trim().length > A.MAX_PROMPT;
+const notReadyReason = (c: CliStatus | null | undefined, online: boolean) => (cliReady(c, online) ? undefined : `${cliLabel(c, online)}. Maße ändern, Einfügen und Export gehen weiter.`);
 
 function useAutoGrow(value: string, maxRows: number) {
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -83,7 +94,7 @@ function NewPartHint() {
   return (
     <div className="np-hint" role="alert" data-testid="newpart-hint">
       <Icon name="info" size={14} />
-      <span>Das klingt nach einem neuen Bauteil. Das jetzige bleibt im Verlauf erhalten.</span>
+      <span>Das klingt nach einem neuen Bauteil. Das jetzige wird geschlossen und unter Projekt → Geschlossene Bauteile aufbewahrt.</span>
       <button type="button" className="btn small primary" onClick={() => void A.send(hint, { mode: 'new' })} data-testid="newpart-yes">Neues Bauteil anlegen</button>
       <button type="button" className="btn small" onClick={() => void A.send(hint, { mode: 'change' })} data-testid="newpart-no">Als Änderung senden</button>
       <IconButton icon="x" size={12} label="Hinweis schließen" onClick={() => set({ newPartHint: null })} />
@@ -96,8 +107,11 @@ export function PromptStrip() {
   const busy = useApp((s) => !!s.busy);
   const question = useApp((s) => !!s.question);
   const historyOpen = useApp((s) => s.historyOpen);
+  const cli = useApp((s) => s.cli);
+  const online = useApp((s) => s.online);
   const ta = useAutoGrow(text, 4);
-  const go = (mode?: 'new' | 'change') => { if (text.trim()) void A.send(text, mode ? { mode } : {}); };
+  const blocked = busy || !text.trim() || tooLong(text) || !cliReady(cli, online);
+  const go = (mode?: 'new' | 'change') => { if (!blocked) void A.send(text, mode ? { mode } : {}); };
   const placeholder = question ? 'Antwort auf die Rückfrage' : 'Änderung beschreiben, z. B. „Bohrungen durch Langlöcher ersetzen“';
   return (
     <section className="prompt" data-testid="prompt" aria-label="Eingabe an Claude">
@@ -109,8 +123,9 @@ export function PromptStrip() {
         <textarea id="prompt-input" ref={ta} rows={1} value={text} disabled={busy} placeholder={placeholder} aria-label={question ? 'Antwort an Claude' : 'Änderung an Claude'}
           onChange={(e) => set({ prompt: e.target.value, newPartHint: null })}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); go(); } }} />
-        {!question && <button type="button" className="btn ghost" disabled={busy || !text.trim()} onClick={() => go('new')} title="Text als neues Bauteil an Claude schicken" data-testid="send-new">Neues Bauteil</button>}
-        <button type="button" className="btn primary" disabled={busy || !text.trim()} onClick={() => go()} data-testid="send"><Icon name="send" />{question ? 'Antworten' : 'Ändern'}</button>
+        <LengthHint text={text} />
+        {!question && <button type="button" className="btn ghost" disabled={blocked} onClick={() => go('new')} title={notReadyReason(cli, online) ?? 'Text als neues Bauteil an Claude schicken'} data-testid="send-new">Neues Bauteil</button>}
+        <button type="button" className="btn primary" disabled={blocked} onClick={() => go()} title={notReadyReason(cli, online)} data-testid="send"><Icon name="send" />{question ? 'Antworten' : 'Ändern'}</button>
         <CliStatusButton />
       </div>
     </section>
@@ -126,11 +141,12 @@ export function StartScreen() {
   const qEntry = useApp((s) => (s.question ? s.history.entries.find((e) => e.id === s.question!.entryId) : undefined));
   const recent = useApp((s) => s.recent);
   const cli = useApp((s) => s.cli);
+  const online = useApp((s) => s.online);
   const notes = useApp((s) => s.history.entries);
   const thumbs = useTemplateThumbs();
   const ta = useAutoGrow(text, 6);
   useEffect(() => { if (!busy) ta.current?.focus(); }, [busy, ta]);
-  const go = () => { if (text.trim()) void A.send(text); };
+  const go = () => { if (text.trim() && !tooLong(text) && cliReady(cli, online)) void A.send(text); };
   const lastError = [...notes].reverse().find((e) => e.kind === 'note' && e.level === 'error' && Date.now() - e.time < 10 * 60_000);
 
   return (
@@ -149,14 +165,17 @@ export function StartScreen() {
             <button type="button" className="btn ghost" onClick={() => void A.pickImage()} disabled={busy}><Icon name="image" />Skizze oder Foto</button>
             <ImageChip />
             <div className="grow" />
+            <LengthHint text={text} />
             <CliStatusButton />
-            <button type="button" className="btn primary" disabled={busy || !text.trim() || !cliReady(cli)} onClick={go} data-testid="send"><Icon name="send" />{question ? 'Antworten' : 'Erstellen'}</button>
+            <button type="button" className="btn primary" disabled={busy || !text.trim() || tooLong(text) || !cliReady(cli, online)} title={notReadyReason(cli, online)} onClick={go} data-testid="send"><Icon name="send" />{question ? 'Antworten' : 'Erstellen'}</button>
           </div>
           {busy && <Busy compact />}
         </div>
         {lastError && !busy && (
           <div className="start-err" role="alert" data-testid="gen-error"><Icon name="warn" size={14} /><div><b>{lastError.title}</b>
-            {!!lastError.details?.length && <details><summary>Technische Details</summary><ul>{lastError.details.slice(0, 8).map((d, i) => <li key={i}>{d}</li>)}</ul></details>}</div></div>
+            {lastError.detail && <div>{lastError.detail}</div>}
+            <ErrorActions entry={lastError} />
+            <TechDetails details={lastError.details} /></div></div>
         )}
         {!question && !busy && <div className="examples">{EXAMPLES.map((x) => <button key={x} type="button" className="chip" onClick={() => { set({ prompt: x }); ta.current?.focus(); }}>{x}</button>)}</div>}
 

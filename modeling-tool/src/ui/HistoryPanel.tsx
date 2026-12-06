@@ -5,6 +5,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as H from '../core/history';
 import { frageOptionen, frageText, type Frage } from '../core/model';
+import type { ErrorKind } from './api';
+import { errorText } from './errors';
 import { Icon } from './icons';
 import * as A from './state/actions';
 import { get, set, useApp } from './state/store';
@@ -100,9 +102,8 @@ function Entry({ h, i, activeQuestion }: { h: H.History; i: number; activeQuesti
           {!!e.unchanged && <li className="keep"><span className="k keep" aria-hidden="true">=</span>{e.unchanged} Werte unverändert</li>}
         </ul>
       )}
-      {!!e.details?.length && (
-        <details className="e-more"><summary>Technische Details</summary><ul>{e.details.slice(0, 12).map((d, k) => <li key={k}>{d}</li>)}</ul></details>
-      )}
+      {e.kind === 'note' && <ErrorActions entry={e} />}
+      <TechDetails details={e.details} />
       {isState && (!current || (hasPrev && comparable)) && (
         <div className="e-acts">
           {!current && <button type="button" className="btn small ghost" onClick={() => void A.restoreEntry(e.id)}><Icon name="reset" size={13} />Zurück zu hier</button>}
@@ -111,6 +112,34 @@ function Entry({ h, i, activeQuestion }: { h: H.History; i: number; activeQuesti
         </div>
       )}
     </li>
+  );
+}
+
+/** Aktionen an einem Fehler- oder Abbruch-Eintrag: erneut senden, Text übernehmen, Einstellungen */
+export function ErrorActions({ entry }: { entry: H.HistoryEntry }) {
+  const busy = useApp((s) => !!s.busy);
+  const isLast = useApp((s) => s.history.entries[s.history.entries.length - 1]?.id === entry.id);
+  if (!entry.prompt || !entry.errorKind || !isLast) return null;
+  const t = errorText(entry.errorKind as ErrorKind);
+  return (
+    <div className="e-acts">
+      {t.actions.includes('retry') && <button type="button" className="btn small" disabled={busy} onClick={() => A.retryEntry(entry.id)} data-testid="retry"><Icon name="reset" size={13} />Erneut versuchen</button>}
+      <button type="button" className="btn small ghost" disabled={busy} onClick={() => A.editEntry(entry.id)}>Text bearbeiten</button>
+      {t.actions.includes('settings') && <button type="button" className="btn small ghost" onClick={() => set({ dialog: 'settings' })}><Icon name="gear" size={13} />Einstellungen</button>}
+    </div>
+  );
+}
+
+/** Rohausgaben nur aufklappbar, mit „Kopieren“ für Fehlerberichte */
+export function TechDetails({ details }: { details?: string[] }) {
+  const [copied, setCopied] = useState(false);
+  if (!details?.length) return null;
+  const copy = async () => { try { await navigator.clipboard.writeText(details.join('\n')); setCopied(true); window.setTimeout(() => setCopied(false), 1500); } catch { /* Zwischenablage gesperrt */ } };
+  return (
+    <details className="e-more"><summary>Technische Details</summary>
+      <ul>{details.slice(0, 12).map((d, k) => <li key={k}>{d}</li>)}</ul>
+      <button type="button" className="btn small ghost" onClick={() => void copy()}>{copied ? 'Kopiert' : 'Kopieren'}</button>
+    </details>
   );
 }
 

@@ -35,6 +35,9 @@ export interface HistoryEntry {
   /** Hinweis oder Fehler */
   level?: 'info' | 'error';
   details?: string[];
+  /** Fehlerart (für Text und Aktionen) und wie „Erneut versuchen“ sendet */
+  errorKind?: string;
+  retryMode?: 'new' | 'change' | 'answer';
   /** Zum Zusammenfassen schneller Änderungen am selben Maß */
   paramId?: string;
   /** Zustand nach der Aktion */
