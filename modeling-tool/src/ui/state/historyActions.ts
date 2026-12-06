@@ -3,7 +3,6 @@ import * as H from '../../core/history';
 import { get, set } from './store';
 import { computeFor, notify, show } from './core';
 import { revertDraft } from './params';
-import { restorePrevious } from './document';
 
 // ---------- Verlauf ----------
 export async function goto(h: H.History) {
@@ -15,7 +14,6 @@ export async function goto(h: H.History) {
 export function undo() {
   const s = get();
   if (s.notice?.action) set({ notice: null });
-  if (!H.canUndo(s.history) && s.previous) { restorePrevious(); return; }
   if (s.draft || s.unreadable.length) { revertDraft(); return; }
   void goto(H.undo(s.history));
 }

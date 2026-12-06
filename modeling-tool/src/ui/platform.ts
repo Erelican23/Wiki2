@@ -5,8 +5,8 @@
 export interface RecentFile { path: string; name: string; time: number }
 interface DesktopApi {
   saveFile(o: { defaultName: string; data: string | ArrayBuffer; filters: { name: string; extensions: string[] }[]; path?: string }): Promise<string | null | { error: string }>;
-  openProject(): Promise<{ path: string; text: string } | null>;
-  readFile(path: string): Promise<{ path: string; text: string } | { error: string }>;
+  openProject(): Promise<{ path: string; bytes: Uint8Array } | null>;
+  readFile(path: string): Promise<{ path: string; bytes: Uint8Array } | { error: string }>;
   recent(): Promise<RecentFile[]>;
   addRecent(path: string): Promise<void>;
   openPath(path: string): Promise<string>;
@@ -15,9 +15,10 @@ interface DesktopApi {
   tempWrite(name: string, data: ArrayBuffer): Promise<string | { error: string }>;
   readImage(): Promise<{ name: string; dataUrl: string } | null>;
   detectSlicer(): Promise<string | null>;
-  autosave?(text: string): Promise<string | null>;
   pathForFile?(f: File): string | null;
   onCloseRequest?(cb: () => void): void;
+  /** Datei per Doppelklick oder „Öffnen mit“ (auch bei schon laufender App) */
+  onOpenFile?(cb: (path: string) => void): void;
   closeReply?(r: 'ok' | 'wait'): void;
 }
 
@@ -27,14 +28,15 @@ export class SaveError extends Error {}
 export const desktop: DesktopApi | undefined = (window as unknown as { desktop?: DesktopApi }).desktop;
 export const isDesktop = !!desktop;
 
-export async function saveAs(defaultName: string, data: string | ArrayBuffer, kind: 'json' | 'stl' | '3mf', path?: string): Promise<string | null> {
-  const filters = { json: [{ name: 'MorphSmith-Projekt', extensions: ['json'] }], stl: [{ name: 'STL', extensions: ['stl'] }], '3mf': [{ name: '3MF', extensions: ['3mf'] }] }[kind];
+export async function saveAs(defaultName: string, data: string | ArrayBuffer | Uint8Array, kind: 'morph' | 'json' | 'stl' | '3mf', path?: string): Promise<string | null> {
+  const filters = { morph: [{ name: 'MorphSmith-Bauteil', extensions: ['morph'] }], json: [{ name: 'MorphSmith-Projekt (alt)', extensions: ['json'] }], stl: [{ name: 'STL', extensions: ['stl'] }], '3mf': [{ name: '3MF', extensions: ['3mf'] }] }[kind];
+  if (data instanceof Uint8Array) data = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
   if (desktop) {
     const r = await desktop.saveFile({ defaultName, data, filters, path });
     if (r && typeof r === 'object') throw new SaveError(r.error);
     return r;
   }
-  const type = kind === 'json' ? 'application/json' : kind === 'stl' ? 'model/stl' : 'model/3mf';
+  const type = kind === 'json' ? 'application/json' : kind === 'stl' ? 'model/stl' : kind === 'morph' ? 'application/octet-stream' : 'model/3mf';
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = document.createElement('a');
   a.href = url; a.download = defaultName; a.click();
@@ -43,16 +45,16 @@ export async function saveAs(defaultName: string, data: string | ArrayBuffer, ki
 }
 
 /** Öffnet einen Dateiauswahldialog (Browser-Fallback über <input type=file>). */
-export function pickProjectInBrowser(): Promise<{ path: string; text: string } | null> {
+export function pickProjectInBrowser(): Promise<{ path: string; bytes: Uint8Array } | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
-    input.type = 'file'; input.accept = '.json,application/json';
-    input.onchange = async () => { const f = input.files?.[0]; resolve(f ? { path: f.name, text: await f.text() } : null); };
+    input.type = 'file'; input.accept = '.morph,.json,application/json';
+    input.onchange = async () => { const f = input.files?.[0]; resolve(f ? { path: f.name, bytes: new Uint8Array(await f.arrayBuffer()) } : null); };
     input.click();
   });
 }
 
-export async function openProjectDialog(): Promise<{ path: string; text: string } | null> {
+export async function openProjectDialog(): Promise<{ path: string; bytes: Uint8Array } | null> {
   return desktop ? desktop.openProject() : pickProjectInBrowser();
 }
 

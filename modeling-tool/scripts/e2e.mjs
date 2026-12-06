@@ -37,7 +37,7 @@ async function importVia(file) {
 }
 async function openVia(file) {
   const fc = page.waitForEvent('filechooser');
-  if (await page.getByTestId('start').isVisible().catch(() => false)) await page.getByRole('button', { name: 'Projekt öffnen' }).click();
+  if (await page.getByTestId('start').isVisible().catch(() => false)) await page.getByRole('button', { name: 'Datei öffnen' }).click();
   else await menu(/Öffnen/);
   await (await fc).setFiles(file);
 }
@@ -150,20 +150,25 @@ const paramsBefore = await page.locator('input[data-param]').evaluateAll((els) =
 const dimsBefore = await dims();
 const dl = page.waitForEvent('download');
 await page.keyboard.press('Control+s');
-const projPath = join(out, 'projekt.json');
+const projPath = join(out, 'projekt.morph');
 await (await dl).saveAs(projPath);
-await page.waitForTimeout(1200); // Autosave abwarten
+check('Strg+S exportiert ein kompaktes .morph (ZIP)', readFileSync(projPath).subarray(0, 2).toString() === 'PK', `${readFileSync(projPath).length} Bytes`);
+await page.waitForTimeout(1200); // automatisches Speichern abwarten
 await page.reload();
 await page.getByTestId('cli-status').filter({ hasText: 'bereit' }).first().waitFor();
 await page.getByTestId('params').waitFor();
 await page.waitForTimeout(300);
-check('Autosave stellt Projekt nach Neustart wieder her', (await dims()) === dimsBefore, await dims());
-check('Autosave stellt auch den Verlauf wieder her', /Erstellt: /.test(await hist()) && /STL exportiert/.test(await hist()));
+check('Nach Neustart ist das zuletzt offene Bauteil wieder da', (await dims()) === dimsBefore, await dims());
+check('… samt Verlauf', /Erstellt: /.test(await hist()) && /STL exportiert/.test(await hist()));
 await page.keyboard.press('Control+n');
 await page.getByTestId('start').waitFor();
+await page.getByTestId('lib-card').first().waitFor();
 await page.keyboard.press('Control+z');
+await page.waitForTimeout(400);
+check('Strg+Z auf der Startansicht tut nichts', await page.getByTestId('start').isVisible());
+await page.getByTestId('lib-card').first().click();
 await page.getByTestId('params').waitFor({ timeout: 5000 }).catch(() => {});
-check('Strg+Z nach „Neu“ holt das Bauteil zurück', (await dims().catch(() => '')) === dimsBefore);
+check('Bauteil aus der Bibliothek wieder öffnen', (await dims().catch(() => '')) === dimsBefore);
 await page.keyboard.press('Control+n');
 const callsBeforeOpen = cliCalls();
 await openVia(projPath);
@@ -342,14 +347,14 @@ if (logDir) {
   // Speichern + Öffnen mit eingebettetem Netz
   const dlP = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
-  const pp = join(out, 'import-projekt.json'); await (await dlP).saveAs(pp);
-  const pj = JSON.parse(readFileSync(pp, 'utf8'));
+  const pp = join(out, 'import-projekt.morph'); await (await dlP).saveAs(pp);
+  const pj = readFileSync(pp);
   const dimsSaved = await dims();
   await page.keyboard.press('Control+n');
   await openVia(pp);
   await page.getByTestId('computing').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(800);
-  check('Projekt mit eingebettetem Netz speichern und öffnen', !!pj.assets?.import1?.data && (await dims()) === dimsSaved, await dims());
+  check('Projekt mit eingebettetem Netz speichern und öffnen (.morph mit Netzdatei)', pj.includes('meshes/import1.bin') && (await dims()) === dimsSaved, await dims());
   // 3MF: eigener Export (ein Objekt) und Projekt mit zwei Objekten (Auswahl)
   await importVia(join(out, 'export.3mf'));
   await page.getByTestId('computing').waitFor({ state: 'detached', timeout: 30000 }).catch(() => {});
@@ -402,9 +407,9 @@ check('Abbrechen nimmt die Vorschau des Farbschemas zurück', (await page.evalua
     await oneEsc(() => menu('Tastenkürzel'), 'shortcuts'),
     await oneEsc(async () => { await page.getByTestId('project-menu').click(); await page.getByTestId('menu-settings').click(); }, 'settings-dialog'),
     await oneEsc(async () => { await page.getByTestId('project-menu').click(); await page.getByTestId('menu-templates').click(); }, 'gallery'),
-    await oneEsc(async () => { await page.getByTestId('project-menu').click(); await page.getByTestId('menu-closed').click(); }, 'closed-dialog'),
+    await oneEsc(async () => { await page.getByTestId('project-menu').click(); await page.getByRole('menuitem', { name: /Papierkorb/ }).click(); }, 'trash-dialog'),
   ];
-  check('Esc schließt Kürzel-, Einstellungs-, Vorlagen- und Ablage-Dialog beim ersten Druck, ohne Tooltip', escOk.every(Boolean), escOk.join(','));
+  check('Esc schließt Kürzel-, Einstellungs-, Vorlagen- und Papierkorb-Dialog beim ersten Druck, ohne Tooltip', escOk.every(Boolean), escOk.join(','));
 
   // UX-001: zwei Neustarts hintereinander verlieren nichts
   const loadTpl = async (id) => { await page.getByTestId('project-menu').click(); await page.getByTestId('menu-templates').click(); await page.locator(`[data-template="${id}"]`).first().click(); await page.getByTestId('params').waitFor(); await page.waitForTimeout(400); };
@@ -414,13 +419,13 @@ check('Abbrechen nimmt die Vorschau des Farbschemas zurück', (await page.evalua
   await loadTpl('rohrschelle');
   await page.keyboard.press('Control+n');
   await page.waitForTimeout(800);
-  await page.getByTestId('project-menu').click(); await page.getByTestId('menu-closed').click();
-  await page.getByTestId('closed-row').first().waitFor();
-  const closedTitles = await page.getByTestId('closed-row').allInnerTexts();
-  check('Zwei Neustarts: beide vorigen Bauteile liegen unter „Geschlossene Bauteile“', closedTitles.some((t) => t.startsWith('Winkel')) && closedTitles.some((t) => t.startsWith('Rohrschelle')), closedTitles.slice(0, 3).join(' | ').replace(/\n/g, ' '));
-  await page.getByTestId('closed-row').filter({ hasText: 'Winkel' }).first().click();
+  await page.getByTestId('lib-card').first().waitFor();
+  const libTitles = await page.getByTestId('lib-card').allInnerTexts();
+  check('Zwei Neustarts: beide vorigen Bauteile sind in der Bibliothek', libTitles.some((t) => t.startsWith('Winkel')) && libTitles.some((t) => t.startsWith('Rohrschelle')), libTitles.slice(0, 3).join(' | ').replace(/\n/g, ' '));
+  await page.getByTestId('lib-card').filter({ hasText: 'Winkel' }).first().click();
   await page.getByTestId('params').waitFor(); await page.waitForTimeout(500);
-  check('Geschlossenes Bauteil öffnet mit seinen Maßen', (await dims()) === winkelDims, await dims());
+  check('Bauteil aus der Bibliothek öffnet mit seinen Maßen', (await dims()) === winkelDims, await dims());
+  check('Fenstertitel nennt das Bauteil', (await page.title()) === 'Winkel – MorphSmith', await page.title());
   check('Kein Hinweistext behauptet mehr „bleibt im Verlauf“', !(await page.content()).includes('bleibt im Verlauf'));
 
   // UX-032: Plakette zeigt Befunde auch ohne Bauteil-Spalte
@@ -434,12 +439,12 @@ check('Abbrechen nimmt die Vorschau des Farbschemas zurück', (await page.evalua
   await page.getByTestId('params').waitFor();
 
   // UX-002: fehlgeschlagene Sicherung wird sichtbar
-  await page.route('**/api/autosave', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 500, body: 'kaputt' }) : r.continue()));
+  await page.route('**/api/library/*', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 500, body: 'kaputt' }) : r.continue()));
   await page.locator('input[data-param]').first().fill('33');
   await page.locator('input[data-param]').first().press('Enter');
   await page.waitForTimeout(2000);
   check('Fehlgeschlagene automatische Sicherung zeigt die Kopfzeile innerhalb von 2 s', /fehlgeschlagen/.test(await page.getByTestId('savestate').innerText()), await page.getByTestId('savestate').innerText());
-  await page.unroute('**/api/autosave');
+  await page.unroute('**/api/library/*');
   await page.locator('input[data-param]').first().fill('34');
   await page.locator('input[data-param]').first().press('Enter');
   await page.waitForTimeout(1500);
@@ -534,6 +539,36 @@ if (logDir) {
   await page.waitForTimeout(400);
   check('Rückgängig in der Wartezeit: Ergebnis wird angeboten, nicht auf den älteren Stand geschrieben', await page.getByTestId('offer').isVisible() && await page.getByTestId('offer-apply').isVisible(), (await hist()).slice(-200));
   if (await page.getByTestId('offer').isVisible()) await page.getByRole('button', { name: 'Ergebnis verwerfen' }).click();
+}
+
+// 16) Bibliothek: schnell schließen, Papierkorb (Schritt 3, UX-011)
+{
+  await page.keyboard.press('Control+n');
+  await page.getByTestId('lib-card').first().waitFor();
+  await page.getByTestId('lib-card').filter({ hasText: 'Winkel' }).first().click();
+  await page.getByTestId('params').waitFor(); await page.waitForTimeout(1200);
+  const f = page.locator('input[data-param]').first();
+  await f.fill('27'); await f.press('Enter');
+  await page.waitForTimeout(100);
+  await page.reload(); // innerhalb von 100 ms „schließen“
+  await page.getByTestId('params').waitFor({ timeout: 15000 }).catch(() => {});
+  await page.waitForTimeout(500);
+  check('Maß ändern und sofort schließen: nach dem Neustart ist die Änderung da', (await page.locator('input[data-param]').first().inputValue().catch(() => '')) === '27', await page.locator('input[data-param]').first().inputValue().catch(() => '–'));
+  await page.keyboard.press('Control+n');
+  await page.getByTestId('lib-card').first().waitFor();
+  const libCount = async () => Number((await page.locator('.lib-h .small').innerText()).match(/\d+/)[0]);
+  const before = await libCount();
+  const victim = page.locator('.lib-item').filter({ hasText: 'Rohrschelle' }).first();
+  await victim.hover();
+  await victim.getByRole('button', { name: /Papierkorb/ }).click();
+  await page.waitForTimeout(400);
+  check('Löschen verschiebt in den Papierkorb', (await libCount()) === before - 1, `${before} → ${await libCount()}`);
+  await page.getByTestId('open-trash').click();
+  await page.getByTestId('trash-restore').first().click();
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Escape');
+  check('Wiederherstellen aus dem Papierkorb', (await libCount()) === before);
+  await page.screenshot({ path: join(out, '16-bibliothek.png') });
 }
 
 check('Keine Konsolenfehler', consoleErrors.length === 0, consoleErrors.join(' | '));

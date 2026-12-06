@@ -2,7 +2,7 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatGermanNumber, parseGermanNumber } from '../core/expr';
-import { getSettings, listClosed, type AppSettings, type ClosedPart } from './api';
+import { getSettings, type AppSettings } from './api';
 import { Icon } from './icons';
 import { desktop, isDesktop } from './platform';
 import { TEMPLATES, useTemplateThumbs } from './PromptStrip';
@@ -37,7 +37,7 @@ export function Dialogs() {
       {dialog === 'settings' && <SettingsDialog onClose={close} />}
       {dialog === 'templates' && <TemplatesDialog onClose={close} />}
       {dialog === 'shortcuts' && <ShortcutsDialog onClose={close} />}
-      {dialog === 'closed' && <ClosedDialog onClose={close} />}
+      {dialog === 'trash' && <TrashDialog onClose={close} />}
       {dialog === 'quit' && (
         <Shell open onClose={() => { close(); desktop?.closeReply?.('wait'); }} title="Claude arbeitet noch" testid="quit-dialog"
           desc="Claude erstellt gerade ein Modell. Beim Beenden wird die Anfrage abgebrochen; das Bauteil selbst ist gesichert.">
@@ -68,7 +68,7 @@ export function Dialogs() {
 function TemplatesDialog({ onClose }: { onClose: () => void }) {
   const thumbs = useTemplateThumbs();
   return (
-    <Shell open onClose={onClose} title="Vorlagen" wide testid="gallery" desc="Sofort bearbeitbare Startpunkte. Das aktuelle Bauteil wird geschlossen und unter Projekt → Geschlossene Bauteile aufbewahrt.">
+    <Shell open onClose={onClose} title="Vorlagen" wide testid="gallery" desc="Sofort bearbeitbare Startpunkte. Jede Vorlage wird ein neues Bauteil; das aktuelle bleibt in der Bibliothek.">
       <div className="tgrid big">
         {TEMPLATES.map((t) => (
           <button key={t.id} type="button" className="tcard" onClick={() => void A.loadTemplate(t)} data-template={t.id}>
@@ -81,19 +81,19 @@ function TemplatesDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function ClosedDialog({ onClose }: { onClose: () => void }) {
-  const [list, setList] = useState<ClosedPart[] | null>(null);
-  useEffect(() => { void listClosed().then(setList); }, []);
+function TrashDialog({ onClose }: { onClose: () => void }) {
+  const trash = useApp((s) => s.trash);
+  useEffect(() => { void A.refreshTrash(); }, []);
   const when = (t: number) => new Date(t).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   return (
-    <Shell open onClose={onClose} title="Geschlossene Bauteile" testid="closed-dialog"
-      desc="Vor jedem „Neues Bauteil“, jeder Vorlage, jedem Öffnen und Import wird das bisherige Bauteil mit seinem Verlauf hier abgelegt. Die letzten 20 bleiben erhalten.">
-      {list === null ? <p className="hint"><span className="spin" /> Lade …</p> : list.length === 0 ? <p className="hint">Noch keine geschlossenen Bauteile.</p> : (
+    <Shell open onClose={onClose} title="Papierkorb" testid="trash-dialog" desc="Gelöschte Bauteile bleiben 30 Tage hier und lassen sich wiederherstellen.">
+      {trash === null ? <p className="hint"><span className="spin" /> Lade …</p> : trash.length === 0 ? <p className="hint">Der Papierkorb ist leer.</p> : (
         <div className="pick-list">
-          {list.map((c) => (
-            <button key={c.id} type="button" className="pick-row" onClick={() => void A.openClosed(c.id, c.title)} data-testid="closed-row">
-              <b>{c.title}</b><span>{when(c.time)} · {c.bytes < 1e6 ? `${Math.max(1, Math.round(c.bytes / 1024))} KB` : `${fmt(c.bytes / 1e6)} MB`}</span>
-            </button>
+          {trash.map((c) => (
+            <div key={c.id} className="pick-row trash-row">
+              <b>{c.title}</b><span>gelöscht {when(c.deletedAt ?? c.time)}</span>
+              <button type="button" className="btn small" onClick={() => void A.restoreFromTrash(c.id)} data-testid="trash-restore">Wiederherstellen</button>
+            </div>
           ))}
         </div>
       )}
@@ -102,7 +102,7 @@ function ClosedDialog({ onClose }: { onClose: () => void }) {
 }
 
 const KEYS: [string, string][] = [
-  ['Strg+Z / Strg+Y', 'Rückgängig / Wiederholen'], ['Strg+S', 'Speichern'], ['Strg+Umschalt+S', 'Speichern unter'], ['Strg+O', 'Öffnen'], ['Strg+N', 'Neues Bauteil'],
+  ['Strg+Z / Strg+Y', 'Rückgängig / Wiederholen'], ['Strg+S', 'Verknüpfte Datei aktualisieren bzw. als Datei exportieren'], ['Strg+Umschalt+S', 'Als Datei exportieren'], ['Strg+O', 'Datei öffnen'], ['Strg+N', 'Neues Bauteil'],
   ['Strg+E', 'STL speichern'], ['V', 'Drehen'], ['I', 'Einfügen'], ['M', 'Messen'], ['S', 'Schnitt'], ['1 bis 4', 'Ansicht Iso, Oben, Vorne, Seite'], ['F', 'Einpassen'],
   ['Esc', 'Werkzeug beenden'], ['↑ / ↓ im Maßfeld', 'Schritt (mit Umschalt × 10)'], ['Enter in der Eingabezeile', 'Senden (Umschalt+Enter: neue Zeile)'], ['Strg+V', 'Bild einfügen'], ['?', 'Diese Übersicht'],
 ];

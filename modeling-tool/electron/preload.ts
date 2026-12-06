@@ -12,10 +12,10 @@ contextBridge.exposeInMainWorld('desktop', {
   tempWrite: (name: string, data: ArrayBuffer) => ipcRenderer.invoke('tempWrite', name, data),
   readImage: () => ipcRenderer.invoke('readImage'),
   detectSlicer: () => ipcRenderer.invoke('detectSlicer'),
-  autosave: (text: string) => ipcRenderer.invoke('autosave', text),
   /** Voller Pfad einer ins Fenster gezogenen Datei */
   pathForFile: (f: File) => { try { return webUtils.getPathForFile(f) || null; } catch { return null; } },
   /** Schließen: Hauptprozess fragt an, Oberfläche sichert und antwortet mit 'ok' (schließen) oder 'wait' (Rückfrage läuft) */
   onCloseRequest: (cb: () => void) => { ipcRenderer.on('close-request', () => cb()); },
   closeReply: (r: 'ok' | 'wait') => ipcRenderer.send('close-reply', r),
+  onOpenFile: (cb: (p: string) => void) => { ipcRenderer.on('open-file', (_e, p: string) => cb(p)); ipcRenderer.send('renderer-ready'); },
 });

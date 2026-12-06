@@ -20,10 +20,17 @@ import { registerIpc } from './ipc';
 
 let win: BrowserWindow | null = null;
 
+/** Projektdatei aus der Befehlszeile (Doppelklick, „Öffnen mit“) */
+const fileArg = (argv: string[]) => argv.slice(1).find((a) => /\.(morph|json)$/i.test(a) && !a.startsWith('-')) ?? null;
+let pendingFile = fileArg(process.argv);
+let rendererReady = false;
+const sendFile = (p: string | null) => { if (!p) return; if (win && rendererReady) win.webContents.send('open-file', p); else pendingFile = p; };
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+  app.on('second-instance', (_e, argv) => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } sendFile(fileArg(argv)); });
+  ipcMain.on('renderer-ready', () => { rendererReady = true; const p = pendingFile; pendingFile = null; sendFile(p); });
   app.whenReady().then(async () => {
     let port: number;
     try {
@@ -59,6 +66,7 @@ if (!app.requestSingleInstanceLock()) {
       if (r === 'ok') { closing = true; win?.close(); }
     });
     // Absturz der Oberfläche: neu laden (die automatische Sicherung stellt das Bauteil wieder her)
+    win.webContents.on('did-start-navigation', (_e, _url, _inPlace, isMain) => { if (isMain) rendererReady = false; });
     win.webContents.on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') setTimeout(() => win?.webContents.reload(), 300); });
     win.once('ready-to-show', () => win?.show());
     // Externe Links im Standardbrowser öffnen, nie im App-Fenster

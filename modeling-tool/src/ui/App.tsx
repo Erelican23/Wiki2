@@ -22,15 +22,13 @@ export function App() {
   const hasHistory = useApp((s) => s.history.entries.length > 0 || !!s.busy);
   const history = useApp((s) => s.history);
   const title = useApp((s) => s.title);
-  const saveState = useApp((s) => s.saveState);
   const projectPath = useApp((s) => s.projectPath);
 
   // Start: CLI prüfen, Einstellungen und Farbschema, zuletzt geöffnete Dateien, automatische Sicherung
   useEffect(() => {
     void A.refreshCli();
     void A.loadSettings();
-    A.refreshRecent();
-    void A.restoreAutosave();
+    void A.restoreSession();
     const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
     const onScheme = () => A.applyTheme();
     mq?.addEventListener?.('change', onScheme);
@@ -43,6 +41,7 @@ export function App() {
     const onUnload = (e: BeforeUnloadEvent) => { A.beaconFlush(); if (get().busy) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', onUnload);
     desktop?.onCloseRequest?.(() => { void A.requestClose().then((r) => desktop?.closeReply?.(r)); });
+    desktop?.onOpenFile?.((p) => void A.openPath(p));
     return () => {
       mq?.removeEventListener?.('change', onScheme);
       window.removeEventListener('focus', onFocus); window.removeEventListener('online', onOnline); window.removeEventListener('offline', onOffline);
@@ -51,7 +50,9 @@ export function App() {
   }, []);
 
   // Automatisch sichern, sobald sich Verlauf, Titel oder Speicherstand ändern
-  useEffect(() => { if (history.entries.length) A.scheduleAutosave(); }, [history, title, saveState, projectPath]);
+  useEffect(() => { if (history.entries.length) A.scheduleAutosave(); }, [history, title, projectPath]);
+  // Fenstertitel nennt das Bauteil (UX-033)
+  useEffect(() => { document.title = hasModel ? `${title} – MorphSmith` : 'MorphSmith'; }, [title, hasModel]);
 
   // Bilder einfügen, Dateien ins Fenster ziehen
   useEffect(() => {
@@ -62,9 +63,9 @@ export function App() {
       e.preventDefault();
       if (f.type.startsWith('image/')) readImage(f);
       // Voller Pfad der gezogenen Datei (Desktop), damit Strg+S genau diese Datei überschreibt (UX-067)
-      else if (/\.json$/i.test(f.name)) void f.text().then((t) => A.loadProjectText(desktop?.pathForFile?.(f) || f.name, t));
+      else if (/\.(morph|json)$/i.test(f.name)) void f.arrayBuffer().then((b) => A.loadProjectBytes(desktop?.pathForFile?.(f) || f.name, new Uint8Array(b)));
       else if (detectFormat(f.name)) void A.importFile(f);
-      else A.notify('Unterstützt werden Projekte (.json), STL, OBJ, 3MF, STEP und Bilder.', 'error');
+      else A.notify('Unterstützt werden Bauteile (.morph, .json), STL, OBJ, 3MF, STEP und Bilder.', 'error');
     };
     const onOver = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
     window.addEventListener('paste', onPaste); window.addEventListener('drop', onDrop); window.addEventListener('dragover', onOver);

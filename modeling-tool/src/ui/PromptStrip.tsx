@@ -7,6 +7,7 @@ import templates from '../templates/templates.json';
 import { evaluateModel, triangulate } from '../core/geometry';
 import { defaultValues, type ModelDoc } from '../core/model';
 import { Busy, ErrorActions, QuestionCard, TechDetails } from './HistoryPanel';
+import { LibraryGrid } from './Library';
 import { Icon } from './icons';
 import { baseName, isDesktop } from './platform';
 import * as A from './state/actions';
@@ -157,7 +158,8 @@ export function StartScreen() {
   const busy = useApp((s) => !!s.busy);
   const question = useApp((s) => s.question);
   const qEntry = useApp((s) => (s.question ? s.history.entries.find((e) => e.id === s.question!.entryId) : undefined));
-  const recent = useApp((s) => s.recent);
+  const libraryEmpty = useApp((s) => !s.library?.length);
+  const restoring = useApp((s) => s.restoring);
   const cli = useApp((s) => s.cli);
   const online = useApp((s) => s.online);
   const notes = useApp((s) => s.history.entries);
@@ -170,7 +172,6 @@ export function StartScreen() {
   return (
     <div className="start" data-testid="start">
       <div className="start-in">
-        <p className="brand" aria-hidden="true"><img src="/favicon-64.png" alt="" width={20} height={20} />MorphSmith</p>
         <h1>Was soll gedruckt werden?</h1>
         <p className="lead">Bauteil mit den wichtigen Maßen beschreiben. Fehlende Maße fragt Claude nach oder schlägt sie vor.</p>
         <OfferCard />
@@ -196,7 +197,9 @@ export function StartScreen() {
             <ErrorActions entry={lastError} />
             <TechDetails details={lastError.details} /></div></div>
         )}
-        {!question && !busy && <div className="examples">{EXAMPLES.map((x) => <button key={x} type="button" className="chip" onClick={() => { set({ prompt: x }); ta.current?.focus(); }}>{x}</button>)}</div>}
+        {restoring && <p className="hint" role="status" data-testid="restoring"><span className="spin" /> Letztes Bauteil wird geöffnet …</p>}
+        <LibraryGrid />
+        {!question && !busy && libraryEmpty && <div className="examples">{EXAMPLES.map((x) => <button key={x} type="button" className="chip" onClick={() => { set({ prompt: x }); ta.current?.focus(); }}>{x}</button>)}</div>}
 
         <h2 className="start-h">Vorlagen, sofort bearbeitbar</h2>
         <div className="tgrid">
@@ -210,34 +213,15 @@ export function StartScreen() {
 
         <div className="start-cols">
           <div>
-            <h2 className="start-h">Vorhandenes öffnen</h2>
+            <h2 className="start-h">Datei öffnen oder importieren</h2>
             <div className="start-acts">
-              <button type="button" className="btn" onClick={() => void A.open()}><Icon name="folder" />Projekt öffnen</button>
+              <button type="button" className="btn" onClick={() => void A.open()}><Icon name="folder" />Datei öffnen</button>
               <button type="button" className="btn" onClick={A.pickImport} data-testid="import"><Icon name="down" />STL, 3MF, STEP importieren</button>
             </div>
-            <p className="small">Dateien lassen sich auch ins Fenster ziehen.</p>
+            <p className="small">Dateien lassen sich auch ins Fenster ziehen. Geöffnete Bauteile kommen in die Bibliothek.</p>
           </div>
-          {isDesktop && recent.length > 0 && (
-            <div>
-              <h2 className="start-h">Zuletzt bearbeitet</h2>
-              <ul className="recent">
-                {recent.slice(0, 5).map((r) => (
-                  <li key={r.path}><button type="button" className="linklike" title={r.path} onClick={() => void A.openRecent(r.path)}>{r.name || baseName(r.path)}</button>
-                    <span className="small">{new Date(r.time).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}</span></li>
-                ))}
-              </ul>
-            </div>
-          )}
         </div>
-        <PreviousHint />
       </div>
     </div>
   );
 }
-
-function PreviousHint() {
-  const prev = useApp((s) => s.previous);
-  if (!prev) return null;
-  return <p className="small">„{prev.title}“ ist noch da: <button type="button" className="linklike" onClick={A.undo}>zurückholen</button> (Strg+Z).</p>;
-}
-

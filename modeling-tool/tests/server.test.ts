@@ -161,24 +161,19 @@ describe('Backend mit Test-Double der CLI', () => {
     expect(long.data.kind).toBe('too_long');
   });
 
-  it('automatische Sicherung nimmt auch große Projekte an (UX-002)', async () => {
-    const big = JSON.stringify({ format: 'x', pad: 'a'.repeat(25 * 1024 * 1024) });
-    const r = await fetch(`http://127.0.0.1:${PORT}/api/autosave`, { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: big });
-    expect(r.status).toBe(204);
-    const back = await fetch(`http://127.0.0.1:${PORT}/api/autosave`).then((x) => x.text());
+  it('Bibliothek nimmt auch große Bauteile an und liefert sie unverändert zurück (UX-002, UX-011)', async () => {
+    const big = new Uint8Array(25 * 1024 * 1024).map((_, i) => i % 251);
+    const r = await fetch(`http://127.0.0.1:${PORT}/api/library/doc-gross`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', 'X-Title': encodeURIComponent('Großes Teil') }, body: big });
+    expect(r.status).toBe(200);
+    expect((await r.json()).title).toBe('Großes Teil');
+    const back = new Uint8Array(await (await fetch(`http://127.0.0.1:${PORT}/api/library/doc-gross`)).arrayBuffer());
     expect(back.length).toBe(big.length);
-  });
-
-  it('geschlossene Bauteile: ablegen, auflisten, laden; höchstens 20 (UX-001)', async () => {
-    for (let i = 0; i < 22; i++) {
-      const r = await fetch(`http://127.0.0.1:${PORT}/api/closed`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ title: `Teil ${i}`, n: i }) });
-      expect(r.status).toBe(200);
-    }
-    const list = await fetch(`http://127.0.0.1:${PORT}/api/closed`).then((x) => x.json()) as { id: string; title: string }[];
-    expect(list.length).toBe(20);
-    expect(list.map((x) => x.title)).toContain('Teil 21');
-    const one = await fetch(`http://127.0.0.1:${PORT}/api/closed/${list[0].id}`).then((x) => x.json());
-    expect(one.title).toMatch(/Teil/);
-    expect((await fetch(`http://127.0.0.1:${PORT}/api/closed/..%2Fsettings`)).status).toBe(404);
+    expect(back[1000]).toBe(big[1000]);
+    const list = await fetch(`http://127.0.0.1:${PORT}/api/library`).then((x) => x.json()) as { id: string; title: string }[];
+    expect(list.find((e) => e.id === 'doc-gross')?.title).toBe('Großes Teil');
+    expect((await fetch(`http://127.0.0.1:${PORT}/api/library/doc-gross`, { method: 'DELETE' })).status).toBe(204);
+    expect((await fetch(`http://127.0.0.1:${PORT}/api/library/doc-gross`)).status).toBe(404);
+    expect((await fetch(`http://127.0.0.1:${PORT}/api/library/doc-gross/restore`, { method: 'POST' })).status).toBe(204);
+    expect((await fetch(`http://127.0.0.1:${PORT}/api/library/..%2Fsettings`)).status).toBe(404);
   });
 });

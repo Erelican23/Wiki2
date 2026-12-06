@@ -13,7 +13,6 @@ export async function checkLive() {
   if (get().cli === null || get().cli === undefined) void refreshCli();
 }
 export const setOnline = (online: boolean) => set({ online });
-export const refreshRecent = () => { desktop?.recent().then((recent) => set({ recent })); };
 export const systemDark = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches;
 export function applyTheme(st: AppSettings = get().settings) {
   const dark = st.theme === 'dunkel' ? true : st.theme === 'hell' ? false : !!systemDark();

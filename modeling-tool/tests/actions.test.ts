@@ -13,14 +13,16 @@ Object.assign(globalThis, {
   document: { getElementById: () => null, documentElement: { dataset: {} } },
 });
 
-const api = vi.hoisted(() => ({ closed: [] as string[], generate: null as null | ((body: unknown, signal?: AbortSignal) => Promise<unknown>), autosaves: 0 }));
+const api = vi.hoisted(() => ({ lib: new Map<string, { title: string; bytes: Uint8Array }>(), generate: null as null | ((body: unknown, signal?: AbortSignal) => Promise<unknown>) }));
 vi.mock('../src/ui/api', async (orig) => {
   const real = await orig<typeof import('../src/ui/api')>();
   return {
     ...real,
-    closePart: async (t: string) => { api.closed.push(t); return null; },
+    writeLibrary: async (id: string, bytes: Uint8Array, title: string) => { api.lib.set(id, { title, bytes }); return { id, title, time: Date.now(), bytes: bytes.length }; },
+    readLibrary: async (id: string) => api.lib.get(id)?.bytes ?? null,
+    listLibrary: async () => [...api.lib].map(([id, e]) => ({ id, title: e.title, time: 0, bytes: e.bytes.length })),
+    writeThumb: async () => undefined,
     generateModel: (body: unknown, signal?: AbortSignal) => api.generate!(body, signal),
-    storeAutosave: async () => { api.autosaves++; return null; },
     backendStatus: async () => ({ cli: 'fake', source: 'path', version: '1', loggedIn: true }),
     ping: async () => true,
   };
@@ -36,28 +38,31 @@ beforeAll(async () => {
   A = await import('../src/ui/state/actions');
   S = await import('../src/ui/state/store');
 });
-beforeEach(() => { S.resetStore(); api.closed.length = 0; });
+beforeEach(() => { S.resetStore(); A.resetLibraryState(); api.lib.clear(); });
 
 const abstandshalter = () => JSON.parse(JSON.stringify(tpl('abstandshalter').model));
 
 describe('Dokument', () => {
-  it('Neues Bauteil zweimal hintereinander: beide vorigen sind abgelegt (UX-001)', async () => {
+  it('Neues Bauteil zweimal hintereinander: beide vorigen sind in der Bibliothek (UX-001, UX-011)', async () => {
     await A.loadTemplate(tpl('winkel'));
     await A.loadTemplate(tpl('rohrschelle'));
     A.newProject();
-    await tick();
-    expect(api.closed.map((t) => JSON.parse(t).title)).toEqual(['Winkel', 'Rohrschelle']);
+    await A.flushAutosave();
+    expect([...api.lib.values()].map((e) => e.title)).toEqual(['Winkel', 'Rohrschelle']);
     expect(S.get().shown).toBeNull();
   });
-  it('Rückgängig nach Neu holt das vorige Bauteil samt Kennung zurück', async () => {
+  it('Strg+Z auf der Startansicht tut nichts; das Bauteil kommt aus der Bibliothek zurück', async () => {
     await A.loadTemplate(tpl('winkel'));
     const id = S.get().docId;
     A.newProject();
-    expect(S.get().docId).not.toBe(id);
-    A.undo();
-    await tick();
+    await A.flushAutosave();
+    A.undo(); await tick();
+    expect(S.get().shown).toBeNull();
+    await A.refreshLibrary();
+    expect(await A.openFromLibrary(id)).toBe(true);
     expect(S.get().docId).toBe(id);
     expect(S.get().title).toBe('Winkel');
+    expect(S.get().history.entries.at(-1)!.kind).toBe('template');
   });
   it('Vorlagenwerte gelten nicht als Claude-Vorschläge (UX-023)', async () => {
     await A.loadTemplate(tpl('winkel'));

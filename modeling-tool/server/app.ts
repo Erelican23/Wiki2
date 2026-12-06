@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { CliError, cliVersion, currentCli, cliLoggedIn, parseImage } from './claude';
 import { desktopAppCli, detectCli } from './cli-detect';
 import { generate } from './generate';
-import { listClosed, loadSettings, readAutosave, readClosed, saveSettings, writeAutosave, writeClosed } from './settings';
+import { listLibrary, listTrash, readEntry, readThumb, restoreEntry, setMeta, trashEntry, writeEntry, writeThumb } from './library';
+import { loadSettings, saveSettings } from './settings';
 import { validateModelDoc } from '../src/core/model';
 import type { GenerateRequest } from './prompt';
 
@@ -34,23 +35,28 @@ export function createApp(distDir?: string) {
     res.json({ settings: saveSettings({ ...loadSettings(), ...(req.body ?? {}) }) });
   });
 
-  // Automatisches Speichern des aktuellen Projekts (wird beim nächsten Start wiederhergestellt)
-  app.get('/api/autosave', (_req, res) => { const a = readAutosave(); a ? res.type('json').send(a) : res.status(204).end(); });
-  // PUT aus der Oberfläche, POST per sendBeacon beim Schließen des Browserfensters
-  const autosaveBody = express.text({ type: '*/*', limit: '200mb' });
-  const putAutosave = (req: express.Request, res: express.Response) => {
-    try { writeAutosave(String(req.body ?? '')); res.status(204).end(); } catch (e) { res.status(500).json({ error: (e as Error).message }); }
-  };
-  app.put('/api/autosave', autosaveBody, putAutosave);
-  app.post('/api/autosave', autosaveBody, putAutosave);
-
-  // Geschlossene Bauteile (Übergang bis zur Bauteilbibliothek)
-  app.get('/api/closed', (_req, res) => res.json(listClosed()));
-  app.get('/api/closed/:id', (req, res) => { const t = readClosed(req.params.id); t ? res.type('json').send(t) : res.status(404).json({ error: 'Nicht gefunden.' }); });
-  app.post('/api/closed', autosaveBody, (req, res) => {
-    try { const text = String(req.body ?? ''); const title = (() => { try { return JSON.parse(text).title ?? ''; } catch { return ''; } })(); res.json({ id: writeClosed(text, title) }); }
+  // Bauteilbibliothek (UX-011)
+  const bin = express.raw({ type: '*/*', limit: '500mb' });
+  const dec = (v: unknown) => { try { return typeof v === 'string' ? decodeURIComponent(v) : ''; } catch { return ''; } };
+  app.get('/api/library', (_req, res) => res.json(listLibrary()));
+  app.get('/api/library/trash', (_req, res) => res.json(listTrash()));
+  app.get('/api/library/:id', (req, res) => { const b = readEntry(req.params.id); b ? res.type('application/octet-stream').send(b) : res.status(404).json({ error: 'Nicht gefunden.' }); });
+  app.put('/api/library/:id', bin, (req, res) => {
+    try {
+      const origin = req.get('X-Origin');
+      res.json(writeEntry(req.params.id, Buffer.isBuffer(req.body) ? req.body : Buffer.from(String(req.body ?? '')), { title: dec(req.get('X-Title')), origin: origin === undefined ? undefined : dec(origin) || null }));
+    } catch (e) { res.status(500).json({ error: (e as Error).message }); }
+  });
+  // sendBeacon beim Schließen des Browserfensters (kann keine Kopfzeilen setzen: Titel als Abfrageparameter)
+  app.post('/api/library/:id', bin, (req, res) => {
+    try { writeEntry(req.params.id, Buffer.isBuffer(req.body) ? req.body : Buffer.from(String(req.body ?? '')), { title: String(req.query.title ?? '') }); res.status(204).end(); }
     catch (e) { res.status(500).json({ error: (e as Error).message }); }
   });
+  app.get('/api/library/:id/thumb', (req, res) => { const t = readThumb(req.params.id); t ? res.type('text/plain').send(t) : res.status(204).end(); });
+  app.put('/api/library/:id/thumb', express.text({ type: '*/*', limit: '5mb' }), (req, res) => { writeThumb(req.params.id, String(req.body ?? '')); res.status(204).end(); });
+  app.patch('/api/library/:id', (req, res) => { setMeta(req.params.id, { ...(typeof req.body?.title === 'string' ? { title: req.body.title } : {}), ...('origin' in (req.body ?? {}) ? { origin: req.body.origin } : {}) }); res.status(204).end(); });
+  app.delete('/api/library/:id', (req, res) => res.status(trashEntry(req.params.id) ? 204 : 404).end());
+  app.post('/api/library/:id/restore', (req, res) => res.status(restoreEntry(req.params.id) ? 204 : 404).end());
 
   let busy = false;
   app.post('/api/generate', async (req, res) => {

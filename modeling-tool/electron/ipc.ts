@@ -24,24 +24,17 @@ export function registerIpc() {
     }
     try { writeAtomic(target, typeof o.data === 'string' ? o.data : Buffer.from(o.data)); }
     catch (e) { return { error: writeErrorText(e as NodeJS.ErrnoException, target) }; }
-    try { addRecent(target); } catch { /* Liste ist Nebensache */ }
     return target;
   });
   ipcMain.handle('openProject', async () => {
-    const r = await dialog.showOpenDialog(win(), { filters: [{ name: 'MorphSmith-Projekt', extensions: ['json'] }], properties: ['openFile'] });
+    const r = await dialog.showOpenDialog(win(), { filters: [{ name: 'MorphSmith-Bauteil', extensions: ['morph', 'json'] }], properties: ['openFile'] });
     if (r.canceled || !r.filePaths[0]) return null;
-    addRecent(r.filePaths[0]);
-    return { path: r.filePaths[0], text: readFileSync(r.filePaths[0], 'utf8') };
+    try { return { path: r.filePaths[0], bytes: new Uint8Array(readFileSync(r.filePaths[0])) }; } catch (e) { return null; }
   });
   ipcMain.handle('readFile', async (_e, p: string) => {
     if (!existsSync(p)) return { error: `Datei nicht gefunden: ${p}` };
-    try { const text = readFileSync(p, 'utf8'); try { addRecent(p); } catch { /* egal */ } return { path: p, text }; }
+    try { return { path: p, bytes: new Uint8Array(readFileSync(p)) }; }
     catch (e) { return { error: `„${basename(p)}“ ließ sich nicht lesen: ${(e as Error).message}` }; }
-  });
-  // Automatische Sicherung direkt in die Datei (kein HTTP, keine Größengrenze), atomar
-  ipcMain.handle('autosave', (_e, text: string) => {
-    const target = join(dirname(process.env.DRUCKTEIL_SETTINGS || join(app.getPath('userData'), 'settings.json')), 'autosave.json');
-    try { writeAtomic(target, text); return null; } catch (e) { return writeErrorText(e as NodeJS.ErrnoException, target); }
   });
   ipcMain.handle('recent', () => loadRecent().filter((r) => existsSync(r.path)));
   ipcMain.handle('addRecent', (_e, p: string) => addRecent(p));

@@ -10,7 +10,7 @@ import type { Frage, HoleStandard, ModelDoc } from '../../core/model';
 import type { ThreeMfObject } from '../../core/threemfImport';
 import type { AppSettings } from '../api';
 import type { Computed } from '../geomClient';
-import type { RecentFile } from '../platform';
+import type { LibEntry } from '../api';
 import type { GenCtx, GenState } from './genMachine';
 import type { HistoryEntry } from '../../core/history';
 import type { Measurement, ViewName } from '../Viewer';
@@ -20,10 +20,8 @@ export interface Shown { model: ModelDoc; values: Record<string, number>; result
 export type Tool = 'orbit' | 'insert' | 'measure' | 'cut';
 export type Assets = Record<string, ImportedMesh>;
 export interface Notice { id: number; text: string; level: 'info' | 'error' | 'ok'; details?: string[]; action?: { label: string; run: () => void } }
-export type Dialog = null | 'settings' | 'templates' | 'shortcuts' | 'closed' | 'quit';
+export type Dialog = null | 'settings' | 'templates' | 'shortcuts' | 'trash' | 'quit';
 
-/** Gesichertes Projekt, falls „Neu“ versehentlich gedrückt wurde (Strg+Z holt es zurück) */
-export interface PrevProject { docId: string; history: History; assets: Assets; title: string; projectPath: string | null; saveState: AppState['saveState'] }
 
 /** Ergebnis einer Generierung, das nicht mehr zum offenen Bauteil/Stand passt (UX-066) */
 export interface Offer { ctx: GenCtx; entry: Omit<HistoryEntry, 'id' | 'time'> & { snap: NonNullable<HistoryEntry['snap']> }; reason: 'other-part' | 'moved' }
@@ -42,9 +40,18 @@ export interface AppState {
   /** Zuletzt gültig berechneter Stand (Vorschau) */
   shown: Shown | null;
   title: string;
+  /** Verknüpfte Datei (geöffnet oder exportiert); Strg+S aktualisiert sie */
   projectPath: string | null;
+  /** Verlauf beim letzten Schreiben der verknüpften Datei (ungleich = Datei nicht aktuell) */
+  fileSnapshot: History | null;
+  /** Speicherstand in der Bibliothek */
   saveState: 'leer' | 'gesichert' | 'ungesichert';
-  previous: PrevProject | null;
+  savedAt: number | null;
+  /** Bauteilbibliothek (null = noch nicht geladen) und Papierkorb */
+  library: LibEntry[] | null;
+  trash: LibEntry[] | null;
+  /** Letzte Sitzung wird gerade wiederhergestellt */
+  restoring: boolean;
   /** Ursache, falls die automatische Sicherung zuletzt fehlgeschlagen ist */
   autosaveError: string | null;
   /** Internetverbindung laut Browser */
@@ -83,7 +90,6 @@ export interface AppState {
   notice: Notice | null;
   cli: CliStatus | null | undefined;
   settings: AppSettings;
-  recent: RecentFile[];
   dark: boolean;
 }
 
@@ -92,12 +98,12 @@ const readPref = (k: string, d: boolean) => { try { const v = localStorage.getIt
 export const initialState = (): AppState => ({
   docId: newDocId(), gen: { phase: 'idle' }, offer: null,
   history: emptyHistory(), assets: {}, draft: null, unreadable: [], paramErrors: [], shown: null,
-  title: 'Neues Bauteil', projectPath: null, saveState: 'leer', previous: null, autosaveError: null, online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+  title: 'Neues Bauteil', projectPath: null, fileSnapshot: null, saveState: 'leer', savedAt: null, library: null, trash: null, restoring: false, autosaveError: null, online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
   busy: null, question: null, image: null, newPartHint: null, prompt: '', ratioLock: true,
   tool: 'orbit', insert: { item: 'durchgang', standard: 'M3', diameter: null }, clip: { axis: 'x', pos: 0.5, flip: false }, measurement: null, compare: null,
   display: { dims: true, edges: true, grid: true }, view: 'iso', fitKey: 0, checks: null, highlight: [], focusGroup: null, computing: false, importing: null,
   historyOpen: readPref('dk.historyOpen', typeof window !== 'undefined' ? window.innerWidth >= 1440 : true), inspectorOpen: true,
-  dialog: null, pick3mf: null, notice: null, cli: undefined, settings: {}, recent: [], dark: false,
+  dialog: null, pick3mf: null, notice: null, cli: undefined, settings: {}, dark: false,
 });
 
 let state: AppState = initialState();

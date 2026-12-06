@@ -58,14 +58,21 @@ Ohne CLI funktionieren Öffnen, Maßänderungen und STL-Export weiter.
 Aufbau „Werkbank“: Kopfzeile oben, **Verlauf** links (einklappbar), **Modell** mit Eingabezeile in der Mitte, **Bauteil** rechts.
 Ohne Bauteil zeigt die Mitte eine **Startansicht** (beschreiben, Vorlage antippen, öffnen, importieren, zuletzt bearbeitet).
 
-- **Kopfzeile:** Projektmenü (Neu, Vorlage, Öffnen, Zuletzt geöffnet, Import, Speichern, Tastenkürzel, Einstellungen), Titel mit
-  Speicherstand, Rückgängig/Wiederholen, eine Primäraktion „An &lt;Slicer&gt;“ (ohne Slicer: „STL exportieren“; das zuletzt
+- **Kopfzeile:** Projektmenü (Neues Bauteil, Vorlage, Bibliothek, Datei öffnen, Import, Speichern, Als Datei exportieren,
+  Papierkorb, Tastenkürzel, Einstellungen), Titel mit Speicherstand („Gespeichert · HH:MM“), Rückgängig/Wiederholen, eine Primäraktion „An &lt;Slicer&gt;“ (ohne Slicer: „STL exportieren“; das zuletzt
   gewählte Format wird Standard) mit Menü für STL und 3MF.
 - **Verlauf (links):** eine Zeitleiste für alles: Erzeugen, KI-Änderungen mit Änderungsliste, Maßänderungen (schnelle Änderungen
   am selben Maß werden zusammengefasst), Elemente, Importe, Exporte („STL exportiert, Stand 4 · 81,6 × 70 × 23 mm“), Rückfragen
   mit Antwort-Schaltflächen und Fehler mit aufklappbaren Details. „Zurück zu hier“ stellt einen Stand wieder her (selbst
   rückgängig machbar), „Vorher zeigen“ legt den früheren Stand orange über das Modell. Strg+Z/Y laufen über denselben Verlauf.
-  Der Verlauf wird im Projekt gespeichert. Vor „Neu“, Vorlage, Öffnen und Import wird das bisherige Bauteil samt Verlauf unter Projekt → Geschlossene Bauteile abgelegt (die letzten 20); das zuletzt geschlossene holt auch Strg+Z zurück.
+  Der Verlauf wird im Projekt gespeichert.
+- **Bibliothek:** Jedes Bauteil liegt automatisch in der Bibliothek (Ordner `bauteile` neben `settings.json`) und wird bei
+  jeder Änderung gesichert; „Neues Bauteil“ verliert also nichts. Die Startansicht zeigt „Zuletzt bearbeitet“ mit
+  Vorschaubildern. Gelöschte Bauteile landen 30 Tage im Papierkorb. Beim ersten Start werden alte Sicherungen
+  (`autosave.json`, geschlossene Bauteile, zuletzt geöffnete Dateien) einmalig übernommen. Strg+S schreibt in die
+  verknüpfte Datei, sonst fragt es nach einem Speicherort für eine `.morph`-Datei (ZIP mit `project.json`, binären Netzen
+  und Vorschaubild; alte `.json`-Projekte bleiben lesbar). `.morph` öffnet sich per Doppelklick in MorphSmith. Beim
+  Schließen wartet die App, bis die letzte Sicherung geschrieben ist.
 - **Eingabezeile (unter dem Modell):** Änderung beschreiben (Enter sendet), Bild anhängen (Knopf, Strg+V, ins Fenster ziehen),
   „Neues Bauteil“, Claude-Status. Klingt ein Text nach einem neuen Teil, fragt ein Hinweis „Neues Bauteil anlegen“ oder
   „Als Änderung senden“; einen Modusschalter gibt es nicht mehr.

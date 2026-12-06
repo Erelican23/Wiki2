@@ -51,29 +51,31 @@ export async function getSettings(): Promise<{ settings: AppSettings; detected: 
 export async function putSettings(s: AppSettings): Promise<AppSettings> {
   return (await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).then((r) => r.json())).settings;
 }
-export async function loadAutosave(): Promise<string | null> {
-  try { const r = await fetch('/api/autosave'); return r.status === 200 ? await r.text() : null; } catch { return null; }
+export interface LibEntry { id: string; title: string; time: number; bytes: number; origin?: string | null; deletedAt?: number }
+const enc = (v: string) => encodeURIComponent(v);
+export async function listLibrary(): Promise<LibEntry[] | null> {
+  try { const r = await fetch('/api/library'); return r.ok ? await r.json() : null; } catch { return null; }
 }
-/** Schreibt die automatische Sicherung. Liefert null bei Erfolg, sonst die Ursache. */
-export async function storeAutosave(text: string): Promise<string | null> {
-  const d = (window as unknown as { desktop?: { autosave?: (t: string) => Promise<string | null> } }).desktop;
-  if (d?.autosave) { try { return await d.autosave(text); } catch (e) { return (e as Error).message; } }
+export async function listTrash(): Promise<LibEntry[]> {
+  try { const r = await fetch('/api/library/trash'); return r.ok ? await r.json() : []; } catch { return []; }
+}
+export async function readLibrary(id: string): Promise<Uint8Array | null> {
+  try { const r = await fetch(`/api/library/${enc(id)}`); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; } catch { return null; }
+}
+/** Schreibt ein Bauteil in die Bibliothek. Liefert den Eintrag oder die Fehlerursache. */
+export async function writeLibrary(id: string, data: Uint8Array, title: string, origin?: string | null): Promise<LibEntry | { error: string }> {
   try {
-    const r = await fetch('/api/autosave', { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: text });
-    if (r.ok) return null;
-    return r.status === 413 ? 'Das Projekt ist zu groß für die automatische Sicherung.' : `Der lokale Dienst hat die Sicherung abgelehnt (${r.status}).`;
-  } catch { return 'Keine Verbindung zum lokalen Dienst.'; }
+    const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream', 'X-Title': enc(title) };
+    if (origin !== undefined) headers['X-Origin'] = enc(origin ?? '');
+    const r = await fetch(`/api/library/${enc(id)}`, { method: 'PUT', headers, body: data as BodyInit });
+    if (r.ok) return await r.json();
+    return { error: r.status === 413 ? 'Das Bauteil ist zu groß zum Speichern.' : `Der lokale Dienst hat das Speichern abgelehnt (${r.status}).` };
+  } catch { return { error: 'Keine Verbindung zum lokalen Dienst.' }; }
 }
-/** Beim Schließen des Browserfensters: Sicherung ohne auf die Antwort zu warten */
-export const beaconAutosave = (text: string) => { try { return navigator.sendBeacon('/api/autosave', new Blob([text], { type: 'text/plain' })); } catch { return false; } };
-
-export interface ClosedPart { id: string; title: string; time: number; bytes: number }
-export async function closePart(text: string): Promise<string | null> {
-  try { const r = await fetch('/api/closed', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: text }); return r.ok ? null : `Fehler ${r.status}`; } catch (e) { return (e as Error).message; }
+export const writeThumb = (id: string, dataUrl: string) => fetch(`/api/library/${enc(id)}/thumb`, { method: 'PUT', headers: { 'Content-Type': 'text/plain' }, body: dataUrl }).then(() => undefined, () => undefined);
+export async function readThumb(id: string): Promise<string | null> {
+  try { const r = await fetch(`/api/library/${enc(id)}/thumb`); return r.status === 200 ? await r.text() : null; } catch { return null; }
 }
-export async function listClosed(): Promise<ClosedPart[]> {
-  try { const r = await fetch('/api/closed'); return r.ok ? await r.json() : []; } catch { return []; }
-}
-export async function readClosed(id: string): Promise<string | null> {
-  try { const r = await fetch(`/api/closed/${encodeURIComponent(id)}`); return r.ok ? await r.text() : null; } catch { return null; }
-}
+export const patchLibrary = (id: string, patch: { title?: string; origin?: string | null }) => fetch(`/api/library/${enc(id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).then(() => undefined, () => undefined);
+export const trashLibrary = async (id: string) => { try { return (await fetch(`/api/library/${enc(id)}`, { method: 'DELETE' })).ok; } catch { return false; } };
+export const restoreLibrary = async (id: string) => { try { return (await fetch(`/api/library/${enc(id)}/restore`, { method: 'POST' })).ok; } catch { return false; } };

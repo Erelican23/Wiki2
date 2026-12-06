@@ -86,6 +86,15 @@
       "createStartMenuShortcut": true,
       "shortcutName": "MorphSmith",
       "artifactName": "MorphSmith-Setup-${version}.exe"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": "morph",
+        "name": "MorphSmith-Bauteil",
+        "description": "MorphSmith-Bauteil",
+        "icon": "build/icon.ico",
+        "role": "Editor"
+      }
+    ]
   }
 }
