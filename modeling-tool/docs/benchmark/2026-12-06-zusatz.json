@@ -1,0 +1,160 @@
+[
+  {
+    "id": "pat-raster-5x2",
+    "ok": true,
+    "pattern": true,
+    "nodes": {
+      "subtract": 1,
+      "box": 1,
+      "pattern": 1,
+      "hole": 1
+    },
+    "bodies": 1,
+    "size": [
+      60,
+      120,
+      4
+    ],
+    "s": 25,
+    "attempts": 1,
+    "reason": null
+  },
+  {
+    "id": "pat-lochblech-6x6",
+    "ok": true,
+    "pattern": true,
+    "nodes": {
+      "subtract": 1,
+      "box": 1,
+      "pattern": 1,
+      "cylinder": 1
+    },
+    "bodies": 1,
+    "size": [
+      60,
+      60,
+      2
+    ],
+    "s": 21,
+    "attempts": 1,
+    "reason": null
+  },
+  {
+    "id": "pat-kamm-8",
+    "ok": true,
+    "pattern": true,
+    "nodes": {
+      "subtract": 1,
+      "box": 2,
+      "pattern": 1
+    },
+    "bodies": 1,
+    "size": [
+      15,
+      100,
+      10
+    ],
+    "s": 23,
+    "attempts": 1,
+    "reason": null
+  },
+  {
+    "id": "pat-halt-6",
+    "ok": true,
+    "pattern": true,
+    "nodes": {
+      "subtract": 2,
+      "union": 1,
+      "box": 3,
+      "pattern": 2,
+      "cylinder": 1,
+      "hole": 1
+    },
+    "bodies": 1,
+    "size": [
+      25.6,
+      55.6,
+      5
+    ],
+    "s": 46,
+    "attempts": 1,
+    "reason": null
+  },
+  {
+    "id": "pat-aendern",
+    "ok": true,
+    "pattern": true,
+    "nodes": {
+      "subtract": 1,
+      "box": 1,
+      "pattern": 1,
+      "hole": 1
+    },
+    "bodies": 1,
+    "size": [
+      80,
+      50,
+      8
+    ],
+    "s": 18,
+    "attempts": 1,
+    "reason": null
+  },
+  {
+    "id": "sel-oben-m4",
+    "ok": false,
+    "pattern": false,
+    "nodes": {
+      "subtract": 1,
+      "box": 1,
+      "hole": 1
+    },
+    "bodies": 1,
+    "size": [
+      80,
+      50,
+      8
+    ],
+    "s": 19,
+    "attempts": 1,
+    "reason": "kein Element bei (25, 10) in der Platte"
+  },
+  {
+    "id": "sel-seite-m3",
+    "ok": true,
+    "pattern": false,
+    "nodes": {
+      "subtract": 1,
+      "box": 1,
+      "hole": 1
+    },
+    "bodies": 1,
+    "size": [
+      80,
+      50,
+      8
+    ],
+    "s": 18,
+    "attempts": 1,
+    "reason": null
+  },
+  {
+    "id": "sel-oben-zapfen",
+    "ok": true,
+    "pattern": false,
+    "nodes": {
+      "union": 1,
+      "box": 1,
+      "cylinder": 1
+    },
+    "bodies": 1,
+    "size": [
+      80,
+      50,
+      14
+    ],
+    "s": 17,
+    "attempts": 1,
+    "reason": null
+  }
+]
